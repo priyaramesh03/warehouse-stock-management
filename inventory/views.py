@@ -1,5 +1,7 @@
 from django.contrib.auth.decorators import login_required
 from django.db.models import Sum
+from django.utils import timezone
+from datetime import timedelta
 from django.shortcuts import render, redirect
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
@@ -42,22 +44,119 @@ def home(request):
 	return redirect("inventory:staff_dashboard")
 
 
+def get_dashboard_context():
+    stock_by_warehouse = (
+        StockBatch.objects.values("warehouse__id", "warehouse__name")
+        .annotate(usable=Sum("usable_quantity"))
+        .filter(usable__gt=0)
+        .order_by("warehouse__name")
+    )
+    product_totals = (
+        StockBatch.objects.values(
+            "product__id",
+            "product__name",
+            "product__sku",
+            "product__reorder_level",
+        )
+        .annotate(usable=Sum("usable_quantity"))
+        .order_by("product__name")
+    )
+    low_stock = [
+        item for item in product_totals
+        if item["usable"] is not None
+        and item["usable"] <= item["product__reorder_level"]
+    ]
+    old_batch_threshold = timezone.now() - timedelta(days=90)
+
+    return {
+        "products_count": Product.objects.filter(is_active=True).count(),
+        "available_units": StockBatch.objects.aggregate(total=Sum("usable_quantity"))["total"] or 0,
+        "open_orders": CustomerOrder.objects.filter(status=CustomerOrder.Status.PENDING).count(),
+        "warehouses_count": Warehouse.objects.filter(is_active=True).count(),
+        "stock_by_warehouse": stock_by_warehouse,
+        "recent_orders": CustomerOrder.objects.select_related(
+            "customer", "selling_entity"
+        ).order_by("-created_at", "-id")[:5],
+        "low_stock": low_stock,
+        "old_stock": StockBatch.objects.filter(
+            usable_quantity__gt=0,
+            received_at__lt=old_batch_threshold,
+        ).select_related("product", "warehouse", "location").order_by("received_at")[:10],
+        "damaged_stock": StockBatch.objects.filter(damaged_quantity__gt=0)
+        .select_related("product", "warehouse", "location")
+        .order_by("-damaged_quantity")[:10],
+    }
+
+
 @login_required
 @permission_required("manage_users")
 def admin_dashboard(request):
-	return render(request, 'inventory/home.html', {"dashboard_role": "Admin"})
+	context = get_dashboard_context()
+	context["dashboard_role"] = "Admin"
+	return render(request, 'inventory/home.html', context)
 
 
 @login_required
 @role_required(UserRole.ADMIN, UserRole.MANAGER)
 def manager_dashboard(request):
-	return render(request, 'inventory/home.html', {"dashboard_role": "Manager"})
+	context = get_dashboard_context()
+	context["dashboard_role"] = "Manager"
+	return render(request, 'inventory/home.html', context)
 
 
 @login_required
 @role_required(UserRole.ADMIN, UserRole.MANAGER, UserRole.WAREHOUSE_STAFF)
 def staff_dashboard(request):
-	return render(request, 'inventory/home.html', {"dashboard_role": "Warehouse Staff"})
+	context = get_dashboard_context()
+	context["dashboard_role"] = "Warehouse Staff"
+	return render(request, 'inventory/home.html', context)
+
+
+@login_required
+@role_required(UserRole.ADMIN, UserRole.MANAGER)
+def reports(request):
+    stock_by_warehouse = (
+        StockBatch.objects.values("warehouse__name")
+        .annotate(usable=Sum("usable_quantity"))
+        .filter(usable__gt=0)
+        .order_by("warehouse__name")
+    )
+    old_batch_threshold = timezone.now() - timedelta(days=90)
+    old_batches = StockBatch.objects.filter(
+        usable_quantity__gt=0,
+        received_at__lt=old_batch_threshold,
+    ).select_related("product", "warehouse", "location").order_by("received_at")
+    sales_by_entity = (
+        Invoice.objects.filter(status=Invoice.Status.ISSUED)
+        .values("selling_entity__name")
+        .annotate(sales=Sum("amount"), tax=Sum("tax_amount"))
+        .order_by("-sales")
+    )
+    damaged_batches = StockBatch.objects.filter(damaged_quantity__gt=0).select_related(
+        "product", "warehouse", "location"
+    ).order_by("-damaged_quantity")
+    product_totals = (
+        StockBatch.objects.values(
+            "product__name",
+            "product__sku",
+            "product__reorder_level",
+        )
+        .annotate(usable=Sum("usable_quantity"))
+        .order_by("product__name")
+    )
+    low_stock = [
+        item for item in product_totals
+        if item["usable"] is not None
+        and item["usable"] <= item["product__reorder_level"]
+    ]
+
+    return render(request, "inventory/reports.html", {
+        "stock_by_warehouse": stock_by_warehouse,
+        "old_batches": old_batches,
+        "sales_by_entity": sales_by_entity,
+        "damaged_batches": damaged_batches,
+        "low_stock": low_stock,
+    })
 
 
 class SellingEntityAdminMixin(RoleRequiredMixin):

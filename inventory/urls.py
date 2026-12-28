@@ -9,6 +9,7 @@ urlpatterns = [
     path('dashboard/admin/', views.admin_dashboard, name='admin_dashboard'),
     path('dashboard/manager/', views.manager_dashboard, name='manager_dashboard'),
     path('dashboard/staff/', views.staff_dashboard, name='staff_dashboard'),
+    path('reports/', views.reports, name='reports'),
     path('entities/', views.SellingEntityListView.as_view(), name='selling_entity_list'),
     path('entities/add/', views.SellingEntityCreateView.as_view(), name='selling_entity_create'),
     path('entities/<int:pk>/', views.SellingEntityDetailView.as_view(), name='selling_entity_detail'),

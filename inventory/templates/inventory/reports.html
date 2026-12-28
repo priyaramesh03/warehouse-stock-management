@@ -1,0 +1,56 @@
+{% extends 'inventory/base.html' %}
+
+{% block title %}Reports | Warehouse{% endblock %}
+{% block breadcrumb %}REPORTS{% endblock %}
+
+{% block content %}
+    <h1 class="page-heading">Warehouse reports</h1>
+    <p class="page-subtitle">Current stock, batch age, damaged goods, and sales information.</p>
+
+    <h2 class="section-heading">Warehouse-wise stock</h2>
+    <section class="panel">
+        {% if stock_by_warehouse %}
+            {% for row in stock_by_warehouse %}
+                <div class="bar-row"><span>{{ row.warehouse__name }}</span><strong>{{ row.usable }} units</strong></div>
+            {% endfor %}
+        {% else %}
+            <p class="muted">No usable stock recorded.</p>
+        {% endif %}
+    </section>
+
+    <h2 class="section-heading">Low-stock products</h2>
+    <section class="panel">
+        {% for item in low_stock %}
+            <div class="alert-row">{{ item.product__name }} ({{ item.product__sku }}) - {{ item.usable }} available; reorder level {{ item.product__reorder_level }}</div>
+        {% empty %}
+            <p class="muted">No low-stock products.</p>
+        {% endfor %}
+    </section>
+
+    <h2 class="section-heading">Stock older than 90 days</h2>
+    <section class="panel">
+        {% for batch in old_batches %}
+            <div class="bar-row"><span>{{ batch.product.name }} - {{ batch.batch_number }}<br><small>{{ batch.warehouse.name }} / {{ batch.location.code }}</small></span><strong>{{ batch.usable_quantity }} units</strong></div>
+        {% empty %}
+            <p class="muted">No batches older than 90 days.</p>
+        {% endfor %}
+    </section>
+
+    <h2 class="section-heading">Sales by selling entity</h2>
+    <section class="panel">
+        {% for row in sales_by_entity %}
+            <div class="bar-row"><span>{{ row.selling_entity__name }}</span><strong>{{ row.sales }} sales / {{ row.tax }} tax</strong></div>
+        {% empty %}
+            <p class="muted">No issued invoices.</p>
+        {% endfor %}
+    </section>
+
+    <h2 class="section-heading">Damaged goods</h2>
+    <section class="panel">
+        {% for batch in damaged_batches %}
+            <div class="alert-row damaged">{{ batch.product.name }} - {{ batch.damaged_quantity }} damaged units in {{ batch.warehouse.name }}</div>
+        {% empty %}
+            <p class="muted">No damaged goods.</p>
+        {% endfor %}
+    </section>
+{% endblock %}

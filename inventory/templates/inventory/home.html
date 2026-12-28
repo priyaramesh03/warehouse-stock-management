@@ -9,21 +9,63 @@
 
     <h2 class="section-heading">At a glance</h2>
     <section class="metrics" aria-label="Warehouse summary">
-        <article class="metric"><div class="metric-label">Products</div><div class="metric-value">--</div></article>
-        <article class="metric"><div class="metric-label">Available units</div><div class="metric-value">--</div></article>
-        <article class="metric"><div class="metric-label">Open orders</div><div class="metric-value">--</div></article>
-        <article class="metric"><div class="metric-label">Warehouses</div><div class="metric-value">--</div></article>
+        <article class="metric"><div class="metric-label">Active products</div><div class="metric-value">{{ products_count }}</div></article>
+        <article class="metric"><div class="metric-label">Available units</div><div class="metric-value">{{ available_units }}</div></article>
+        <article class="metric"><div class="metric-label">Open orders</div><div class="metric-value">{{ open_orders }}</div></article>
+        <article class="metric"><div class="metric-label">Active warehouses</div><div class="metric-value">{{ warehouses_count }}</div></article>
     </section>
 
     <h2 class="section-heading">Activity</h2>
     <section class="workspace-grid">
         <article class="panel">
             <h3>Stock by warehouse</h3>
-            <div class="empty-state"><div><div class="empty-icon">▤</div>No warehouse stock to show yet</div></div>
+            {% if stock_by_warehouse %}
+                <div class="bar-chart">
+                    {% for row in stock_by_warehouse %}
+                        <div class="bar-row">
+                            <span>{{ row.warehouse__name }}</span>
+                            <strong>{{ row.usable }} units</strong>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="empty-state"><div><div class="empty-icon">▤</div>No warehouse stock to show yet</div></div>
+            {% endif %}
         </article>
         <article class="panel">
             <h3>Recent orders</h3>
-            <div class="empty-state"><div><div class="empty-icon">↗</div>No orders to show yet</div></div>
+            {% if recent_orders %}
+                <div class="simple-list">
+                    {% for order in recent_orders %}
+                        <div><strong>{{ order.order_number }}</strong><span>{{ order.customer.name }} · {{ order.get_status_display }}</span></div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="empty-state"><div><div class="empty-icon">↗</div>No orders to show yet</div></div>
+            {% endif %}
+        </article>
+    </section>
+
+    <h2 class="section-heading">Alerts</h2>
+    <section class="workspace-grid">
+        <article class="panel">
+            <h3>Low stock</h3>
+            {% if low_stock %}
+                {% for item in low_stock %}
+                    <div class="alert-row">{{ item.product__name }} ({{ item.product__sku }}) - {{ item.usable }} available</div>
+                {% endfor %}
+            {% else %}
+                <p class="muted">No low-stock products.</p>
+            {% endif %}
+        </article>
+        <article class="panel">
+            <h3>Old stock and damaged goods</h3>
+            {% if old_stock or damaged_stock %}
+                {% for batch in old_stock %}<div class="alert-row">Old: {{ batch.product.name }} - {{ batch.batch_number }}</div>{% endfor %}
+                {% for batch in damaged_stock %}<div class="alert-row damaged">Damaged: {{ batch.product.name }} - {{ batch.damaged_quantity }} units</div>{% endfor %}
+            {% else %}
+                <p class="muted">No old or damaged stock alerts.</p>
+            {% endif %}
         </article>
     </section>
 {% endblock %}

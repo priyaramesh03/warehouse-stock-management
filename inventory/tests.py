@@ -119,6 +119,19 @@ class RoleBasedAccessTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
 
+    def test_manager_and_admin_can_open_reports_but_staff_cannot(self):
+        self.login(self.manager)
+        manager_response = self.client.get(reverse('inventory:reports'))
+        self.assertEqual(manager_response.status_code, 200)
+
+        self.login(self.admin)
+        admin_response = self.client.get(reverse('inventory:reports'))
+        self.assertEqual(admin_response.status_code, 200)
+
+        self.login(self.staff)
+        staff_response = self.client.get(reverse('inventory:reports'))
+        self.assertEqual(staff_response.status_code, 403)
+
     def test_role_permission_matrix(self):
         self.assertTrue(user_has_warehouse_permission(self.admin, 'manage_users'))
         self.assertFalse(user_has_warehouse_permission(self.manager, 'manage_users'))
