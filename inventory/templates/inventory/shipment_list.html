@@ -1,0 +1,15 @@
+{% extends "inventory/base.html" %}
+{% block title %}Shipments | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">Supplier shipments</h1>
+<p>
+    <a class="logout-button" href="{% url 'inventory:shipment_create' %}">Add shipment</a>
+    <a href="{% url 'inventory:grn_create' %}">Create GRN</a>
+</p>
+<section class="panel">
+    {% for shipment in shipments %}
+    <p><strong>{{ shipment.reference_number }}</strong> - {{ shipment.supplier.name }} -
+        {{ shipment.shipment_date }} - {{ shipment.get_status_display }}</p>
+    {% empty %}<div class="empty-state">No shipments have been added.</div>{% endfor %}
+</section>
+{% endblock %}

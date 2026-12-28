@@ -1,0 +1,16 @@
+{% extends "inventory/base.html" %}
+{% block title %}Suppliers | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">Suppliers</h1>
+<p><a class="logout-button" href="{% url 'inventory:supplier_create' %}">Add supplier</a></p>
+<section class="panel">
+    {% for supplier in suppliers %}
+    <p><strong>{{ supplier.name }}</strong> ({{ supplier.code }}) -
+        {{ supplier.phone|default:"-" }} -
+        {% if supplier.is_active %}Active{% else %}Inactive{% endif %}
+        <a href="{% url 'inventory:supplier_update' supplier.pk %}">Edit</a>
+        <a href="{% url 'inventory:supplier_delete' supplier.pk %}">Delete</a>
+    </p>
+    {% empty %}<div class="empty-state">No suppliers have been added.</div>{% endfor %}
+</section>
+{% endblock %}

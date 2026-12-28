@@ -1,0 +1,15 @@
+{% extends "inventory/base.html" %}
+
+{% block title %}{% if object %}Edit{% else %}Add{% endif %} selling entity | Warehouse{% endblock %}
+
+{% block content %}
+    <h1 class="page-heading">{% if object %}Edit selling entity{% else %}Add selling entity{% endif %}</h1>
+    <section class="panel">
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <button class="logout-button" type="submit">Save</button>
+            <a href="{% url 'inventory:selling_entity_list' %}">Cancel</a>
+        </form>
+    </section>
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends "inventory/base.html" %}
+{% block title %}Warehouses | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">Warehouses</h1>
+<p><a class="logout-button" href="{% url 'inventory:warehouse_create' %}">Add warehouse</a></p>
+<section class="panel">
+    {% for warehouse in warehouses %}
+    <p><strong>{{ warehouse.name }}</strong> ({{ warehouse.code }}) -
+        {% if warehouse.is_active %}Active{% else %}Inactive{% endif %}
+        <a href="{% url 'inventory:warehouse_update' warehouse.pk %}">Edit</a>
+        <a href="{% url 'inventory:warehouse_delete' warehouse.pk %}">Delete</a>
+    </p>
+    {% empty %}<div class="empty-state">No warehouses have been added.</div>{% endfor %}
+</section>
+{% endblock %}

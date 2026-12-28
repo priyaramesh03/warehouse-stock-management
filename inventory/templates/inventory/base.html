@@ -1,0 +1,71 @@
+{% load static inventory_permissions %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Warehouse{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'inventory/css/site.css' %}">
+</head>
+<body>
+    <div class="app">
+        <aside class="sidebar">
+            <a class="brand" href="{% url 'inventory:home' %}">
+                <span class="brand-mark">W</span>
+                <span><span class="brand-name">Warehouse</span><span class="brand-caption">STOCK CONTROL</span></span>
+            </a>
+            <p class="nav-label">WORKSPACE</p>
+            <nav aria-label="Main navigation">
+                <a class="nav-link active" href="{% url 'inventory:home' %}"><span class="nav-icon">▦</span>Overview</a>
+                {% has_warehouse_permission request.user "view_reports" as can_view_reports %}
+                {% if can_view_reports %}
+                    <a class="nav-link" href="{% url 'inventory:home' %}"><span class="nav-icon">↗</span>Reports</a>
+                {% endif %}
+                {% has_warehouse_permission request.user "manage_selling_entities" as can_manage_entities %}
+                {% if can_manage_entities %}
+                    <a class="nav-link" href="{% url 'inventory:selling_entity_list' %}"><span class="nav-icon">◆</span>Selling entities</a>
+                    <a class="nav-link" href="{% url 'inventory:category_list' %}"><span class="nav-icon">▧</span>Categories</a>
+                    <a class="nav-link" href="{% url 'inventory:product_list' %}"><span class="nav-icon">▤</span>Products</a>
+                    <a class="nav-link" href="{% url 'inventory:supplier_list' %}"><span class="nav-icon">S</span>Suppliers</a>
+                    <a class="nav-link" href="{% url 'inventory:customer_list' %}"><span class="nav-icon">C</span>Customers</a>
+                    <a class="nav-link" href="{% url 'inventory:warehouse_list' %}"><span class="nav-icon">W</span>Warehouses</a>
+                    <a class="nav-link" href="{% url 'inventory:location_list' %}"><span class="nav-icon">L</span>Rack/Bin locations</a>
+                {% endif %}
+                {% has_warehouse_permission request.user "receive_stock" as can_receive_stock %}
+                {% if can_receive_stock %}
+                    <a class="nav-link" href="{% url 'inventory:shipment_list' %}"><span class="nav-icon">I</span>Shipments</a>
+                    <a class="nav-link" href="{% url 'inventory:stock_batch_create' %}"><span class="nav-icon">+</span>Receive stock</a>
+                {% endif %}
+                <a class="nav-link" href="{% url 'inventory:stock_batch_list' %}"><span class="nav-icon">▦</span>Stock</a>
+                {% has_warehouse_permission request.user "manage_orders" as can_manage_orders %}
+                {% if can_manage_orders %}
+                    <a class="nav-link" href="{% url 'inventory:order_list' %}"><span class="nav-icon">O</span>Orders</a>
+                    <a class="nav-link" href="{% url 'inventory:dispatch_list' %}"><span class="nav-icon">D</span>Dispatches</a>
+                    <a class="nav-link" href="{% url 'inventory:invoice_list' %}"><span class="nav-icon">I</span>Invoices</a>
+                {% endif %}
+            </nav>
+            <div class="sidebar-bottom">
+                {% has_warehouse_permission request.user "manage_users" as can_manage_users %}
+                {% if can_manage_users %}
+                <a class="admin-link" href="{% url 'admin:index' %}">Administration ↗</a>
+                {% endif %}
+            </div>
+        </aside>
+        <main class="main">
+            <header class="topbar">
+                <span class="crumb">OPERATIONS / {% block breadcrumb %}OVERVIEW{% endblock %}</span>
+                <div class="user-actions">
+                    <span class="user-label">{{ request.user.get_username }}</span>
+                    <form method="post" action="{% url 'logout' %}">
+                        {% csrf_token %}
+                        <button class="logout-button" type="submit">Logout</button>
+                    </form>
+                </div>
+            </header>
+            <div class="content">
+                {% block content %}{% endblock %}
+            </div>
+        </main>
+    </div>
+</body>
+</html>

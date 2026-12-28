@@ -1,0 +1,17 @@
+{% extends "inventory/base.html" %}
+{% block title %}Categories | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">Categories</h1>
+<p><a class="logout-button" href="{% url 'inventory:category_create' %}">Add category</a></p>
+<section class="panel">
+    {% for category in categories %}
+    <p><strong>{{ category.name }}</strong> ({{ category.code }}) -
+        {% if category.is_active %}Active{% else %}Inactive{% endif %}
+        <a href="{% url 'inventory:category_update' category.pk %}">Edit</a>
+        <a href="{% url 'inventory:category_delete' category.pk %}">Delete</a>
+    </p>
+    {% empty %}
+    <div class="empty-state">No categories have been added.</div>
+    {% endfor %}
+</section>
+{% endblock %}

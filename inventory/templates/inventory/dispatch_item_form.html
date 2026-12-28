@@ -1,0 +1,12 @@
+{% extends "inventory/base.html" %}
+{% block title %}Add dispatch quantity | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">Add dispatched quantity</h1>
+<section class="panel">
+    <form method="post">
+        {% csrf_token %}{{ form.as_p }}
+        <button class="logout-button" type="submit">Save quantity</button>
+        <a href="{% url 'inventory:dispatch_list' %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}

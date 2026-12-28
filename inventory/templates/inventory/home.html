@@ -1,0 +1,29 @@
+{% extends 'inventory/base.html' %}
+
+{% block title %}Overview | Warehouse{% endblock %}
+
+{% block content %}
+    <h1 class="page-heading">Warehouse overview</h1>
+    <p class="page-subtitle">{{ dashboard_role }} dashboard</p>
+    <p class="page-subtitle">Your stock and order activity will appear here.</p>
+
+    <h2 class="section-heading">At a glance</h2>
+    <section class="metrics" aria-label="Warehouse summary">
+        <article class="metric"><div class="metric-label">Products</div><div class="metric-value">--</div></article>
+        <article class="metric"><div class="metric-label">Available units</div><div class="metric-value">--</div></article>
+        <article class="metric"><div class="metric-label">Open orders</div><div class="metric-value">--</div></article>
+        <article class="metric"><div class="metric-label">Warehouses</div><div class="metric-value">--</div></article>
+    </section>
+
+    <h2 class="section-heading">Activity</h2>
+    <section class="workspace-grid">
+        <article class="panel">
+            <h3>Stock by warehouse</h3>
+            <div class="empty-state"><div><div class="empty-icon">▤</div>No warehouse stock to show yet</div></div>
+        </article>
+        <article class="panel">
+            <h3>Recent orders</h3>
+            <div class="empty-state"><div><div class="empty-icon">↗</div>No orders to show yet</div></div>
+        </article>
+    </section>
+{% endblock %}

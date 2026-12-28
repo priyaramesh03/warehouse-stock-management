@@ -1,0 +1,32 @@
+{% extends "inventory/base.html" %}
+
+{% block title %}Selling entities | Warehouse{% endblock %}
+
+{% block content %}
+    <h1 class="page-heading">Selling entities</h1>
+    <p class="page-subtitle">Manage selling entity details and invoice numbering.</p>
+    <p><a class="logout-button" href="{% url 'inventory:selling_entity_create' %}">Add entity</a></p>
+
+    {% if entities %}
+        <section class="panel">
+            <table>
+                <thead>
+                    <tr><th>Name</th><th>Code</th><th>Invoice prefix</th><th>Status</th><th></th></tr>
+                </thead>
+                <tbody>
+                    {% for entity in entities %}
+                        <tr>
+                            <td><a href="{% url 'inventory:selling_entity_detail' entity.pk %}">{{ entity.name }}</a></td>
+                            <td>{{ entity.code }}</td>
+                            <td>{{ entity.invoice_prefix }}</td>
+                            <td>{% if entity.is_active %}Active{% else %}Inactive{% endif %}</td>
+                            <td><a href="{% url 'inventory:selling_entity_update' entity.pk %}">Edit</a></td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+    {% else %}
+        <div class="empty-state">No selling entities have been added.</div>
+    {% endif %}
+{% endblock %}

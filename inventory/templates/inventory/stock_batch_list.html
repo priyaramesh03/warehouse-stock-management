@@ -1,0 +1,60 @@
+{% extends "inventory/base.html" %}
+{% block title %}Stock batches | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">Stock batches</h1>
+<section class="panel">
+    <form method="get">
+        <label for="product">Product</label>
+        <select id="product" name="product">
+            <option value="">All products</option>
+            {% for product in products %}
+            <option value="{{ product.pk }}" {% if selected_product == product.pk|stringformat:"s" %}selected{% endif %}>{{ product.name }} ({{ product.sku }})</option>
+            {% endfor %}
+        </select>
+        <label for="warehouse">Warehouse</label>
+        <select id="warehouse" name="warehouse">
+            <option value="">All warehouses</option>
+            {% for warehouse in warehouses %}
+            <option value="{{ warehouse.pk }}" {% if selected_warehouse == warehouse.pk|stringformat:"s" %}selected{% endif %}>{{ warehouse.name }}</option>
+            {% endfor %}
+        </select>
+        <label for="location">Rack/Bin location</label>
+        <select id="location" name="location">
+            <option value="">All locations</option>
+            {% for location in locations %}
+            <option value="{{ location.pk }}" {% if selected_location == location.pk|stringformat:"s" %}selected{% endif %}>{{ location.warehouse.code }} / {{ location.code }}</option>
+            {% endfor %}
+        </select>
+        <button class="logout-button" type="submit">Filter</button>
+        <a href="{% url 'inventory:stock_batch_list' %}">Clear</a>
+    </form>
+</section>
+<h2 class="section-heading">Usable stock by product</h2>
+<section class="panel">
+    {% for total in product_totals %}
+    <p><strong>{{ total.product__name }}</strong> ({{ total.product__sku }}): {{ total.usable }} units</p>
+    {% empty %}
+    <div class="empty-state">No usable stock totals for this selection.</div>
+    {% endfor %}
+</section>
+<p>
+    {% if request.user.warehouse_profile.role == "ADMIN" or request.user.warehouse_profile.role == "WAREHOUSE_STAFF" %}
+    <a class="logout-button" href="{% url 'inventory:stock_batch_create' %}">Receive stock</a>
+    <a href="{% url 'inventory:stock_adjustment_create' %}">Adjust stock</a>
+    {% endif %}
+</p>
+<section class="panel">
+    <table>
+        <thead><tr><th>Batch</th><th>Product</th><th>Warehouse</th><th>Location</th><th>Received</th><th>Damaged</th><th>Usable</th></tr></thead>
+        <tbody>
+        {% for batch in batches %}
+        <tr>
+            <td>{{ batch.batch_number }}</td><td>{{ batch.product.name }}</td>
+            <td>{{ batch.warehouse.name }}</td><td>{{ batch.location.code }}</td>
+            <td>{{ batch.received_quantity }}</td><td>{{ batch.damaged_quantity }}</td><td>{{ batch.usable_quantity }}</td>
+        </tr>
+        {% empty %}<tr><td colspan="7">No stock batches have been added.</td></tr>{% endfor %}
+        </tbody>
+    </table>
+</section>
+{% endblock %}

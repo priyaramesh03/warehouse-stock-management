@@ -1,0 +1,15 @@
+{% extends "inventory/base.html" %}
+{% block title %}Rack/Bin locations | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">Rack/Bin locations</h1>
+<p><a class="logout-button" href="{% url 'inventory:location_create' %}">Add location</a></p>
+<section class="panel">
+    {% for location in locations %}
+    <p><strong>{{ location.warehouse.code }} / {{ location.code }}</strong> - {{ location.name }} -
+        {% if location.is_active %}Active{% else %}Inactive{% endif %}
+        <a href="{% url 'inventory:location_update' location.pk %}">Edit</a>
+        <a href="{% url 'inventory:location_delete' location.pk %}">Delete</a>
+    </p>
+    {% empty %}<div class="empty-state">No rack/bin locations have been added.</div>{% endfor %}
+</section>
+{% endblock %}

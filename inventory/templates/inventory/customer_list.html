@@ -1,0 +1,16 @@
+{% extends "inventory/base.html" %}
+{% block title %}Customers | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">Customers</h1>
+<p><a class="logout-button" href="{% url 'inventory:customer_create' %}">Add customer</a></p>
+<section class="panel">
+    {% for customer in customers %}
+    <p><strong>{{ customer.name }}</strong> ({{ customer.code }}) -
+        {{ customer.phone|default:"-" }} -
+        {% if customer.is_active %}Active{% else %}Inactive{% endif %}
+        <a href="{% url 'inventory:customer_update' customer.pk %}">Edit</a>
+        <a href="{% url 'inventory:customer_delete' customer.pk %}">Delete</a>
+    </p>
+    {% empty %}<div class="empty-state">No customers have been added.</div>{% endfor %}
+</section>
+{% endblock %}

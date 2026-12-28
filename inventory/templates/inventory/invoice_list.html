@@ -1,0 +1,23 @@
+{% extends "inventory/base.html" %}
+{% block title %}Invoices | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">Invoices</h1>
+<section class="panel">
+    {% for invoice in invoices %}
+    <p>
+        <strong>{{ invoice.invoice_number }}</strong> - {{ invoice.selling_entity.name }} -
+        Amount {{ invoice.amount }} - Tax {{ invoice.tax_amount }} - {{ invoice.get_status_display }}
+        {% if invoice.pdf_file %}
+        <a href="{{ invoice.pdf_file.url }}" target="_blank">PDF</a>
+        {% endif %}
+        {% if invoice.status != "CANCELLED" and request.user.is_superuser %}
+        <form method="post" action="{% url 'inventory:invoice_cancel' invoice.pk %}" style="display:inline">
+            {% csrf_token %}
+            <input type="text" name="reason" placeholder="Cancellation reason" required>
+            <button type="submit">Cancel invoice</button>
+        </form>
+        {% endif %}
+    </p>
+    {% empty %}<div class="empty-state">No invoices have been generated.</div>{% endfor %}
+</section>
+{% endblock %}

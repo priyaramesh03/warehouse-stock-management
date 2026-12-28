@@ -1,0 +1,582 @@
+from django.contrib.auth.decorators import login_required
+from django.db.models import Sum
+from django.shortcuts import render, redirect
+from django.urls import reverse_lazy
+from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+
+from .models import (
+    Category,
+    Customer,
+    Location,
+    Product,
+    SellingEntity,
+    Supplier,
+    UserRole,
+    Warehouse,
+    Shipment,
+    GoodsReceiptNote,
+    StockBatch,
+    StockAdjustment,
+    CustomerOrder,
+    CustomerOrderItem,
+    Dispatch,
+    DispatchItem,
+    Invoice,
+)
+from .permissions import (
+    RoleRequiredMixin,
+    get_user_role,
+    permission_required,
+    role_required,
+)
+
+@login_required
+def home(request):
+	role = get_user_role(request.user)
+	if role == UserRole.ADMIN:
+		return redirect("inventory:admin_dashboard")
+	if role == UserRole.MANAGER:
+		return redirect("inventory:manager_dashboard")
+	return redirect("inventory:staff_dashboard")
+
+
+@login_required
+@permission_required("manage_users")
+def admin_dashboard(request):
+	return render(request, 'inventory/home.html', {"dashboard_role": "Admin"})
+
+
+@login_required
+@role_required(UserRole.ADMIN, UserRole.MANAGER)
+def manager_dashboard(request):
+	return render(request, 'inventory/home.html', {"dashboard_role": "Manager"})
+
+
+@login_required
+@role_required(UserRole.ADMIN, UserRole.MANAGER, UserRole.WAREHOUSE_STAFF)
+def staff_dashboard(request):
+	return render(request, 'inventory/home.html', {"dashboard_role": "Warehouse Staff"})
+
+
+class SellingEntityAdminMixin(RoleRequiredMixin):
+    allowed_roles = (UserRole.ADMIN,)
+
+
+class SellingEntityListView(SellingEntityAdminMixin, ListView):
+    model = SellingEntity
+    template_name = "inventory/selling_entity_list.html"
+    context_object_name = "entities"
+
+
+class SellingEntityDetailView(SellingEntityAdminMixin, DetailView):
+    model = SellingEntity
+    template_name = "inventory/selling_entity_detail.html"
+    context_object_name = "entity"
+
+
+class SellingEntityCreateView(SellingEntityAdminMixin, CreateView):
+    model = SellingEntity
+    fields = (
+        "name",
+        "code",
+        "address",
+        "tax_details",
+        "logo",
+        "invoice_prefix",
+        "invoice_sequence",
+        "is_active",
+    )
+    template_name = "inventory/selling_entity_form.html"
+    success_url = reverse_lazy("inventory:selling_entity_list")
+
+
+class SellingEntityUpdateView(SellingEntityAdminMixin, UpdateView):
+    model = SellingEntity
+    fields = (
+        "name",
+        "code",
+        "address",
+        "tax_details",
+        "logo",
+        "invoice_prefix",
+        "invoice_sequence",
+        "is_active",
+    )
+    template_name = "inventory/selling_entity_form.html"
+    success_url = reverse_lazy("inventory:selling_entity_list")
+
+
+class SellingEntityDeleteView(SellingEntityAdminMixin, DeleteView):
+    model = SellingEntity
+    template_name = "inventory/selling_entity_confirm_delete.html"
+    success_url = reverse_lazy("inventory:selling_entity_list")
+
+
+class CategoryAdminMixin(RoleRequiredMixin):
+    allowed_roles = (UserRole.ADMIN,)
+
+
+class CategoryListView(CategoryAdminMixin, ListView):
+    model = Category
+    template_name = "inventory/category_list.html"
+    context_object_name = "categories"
+
+
+class CategoryCreateView(CategoryAdminMixin, CreateView):
+    model = Category
+    fields = ("name", "code", "is_active")
+    template_name = "inventory/category_form.html"
+    success_url = reverse_lazy("inventory:category_list")
+
+
+class CategoryUpdateView(CategoryAdminMixin, UpdateView):
+    model = Category
+    fields = ("name", "code", "is_active")
+    template_name = "inventory/category_form.html"
+    success_url = reverse_lazy("inventory:category_list")
+
+
+class CategoryDeleteView(CategoryAdminMixin, DeleteView):
+    model = Category
+    template_name = "inventory/category_confirm_delete.html"
+    success_url = reverse_lazy("inventory:category_list")
+
+
+class ProductAdminMixin(RoleRequiredMixin):
+    allowed_roles = (UserRole.ADMIN,)
+
+
+class ProductListView(ProductAdminMixin, ListView):
+    model = Product
+    template_name = "inventory/product_list.html"
+    context_object_name = "products"
+
+
+class ProductDetailView(ProductAdminMixin, DetailView):
+    model = Product
+    template_name = "inventory/product_detail.html"
+    context_object_name = "product"
+
+
+class ProductCreateView(ProductAdminMixin, CreateView):
+    model = Product
+    fields = (
+        "category",
+        "name",
+        "sku",
+        "hsn_code",
+        "tax_rate",
+        "price",
+        "reorder_level",
+        "barcode",
+        "is_active",
+    )
+    template_name = "inventory/product_form.html"
+    success_url = reverse_lazy("inventory:product_list")
+
+
+class ProductUpdateView(ProductAdminMixin, UpdateView):
+    model = Product
+    fields = (
+        "category",
+        "name",
+        "sku",
+        "hsn_code",
+        "tax_rate",
+        "price",
+        "reorder_level",
+        "barcode",
+        "is_active",
+    )
+    template_name = "inventory/product_form.html"
+    success_url = reverse_lazy("inventory:product_list")
+
+
+class ProductDeleteView(ProductAdminMixin, DeleteView):
+    model = Product
+    template_name = "inventory/product_confirm_delete.html"
+    success_url = reverse_lazy("inventory:product_list")
+
+
+class ContactAdminMixin(RoleRequiredMixin):
+    allowed_roles = (UserRole.ADMIN,)
+
+
+class SupplierListView(ContactAdminMixin, ListView):
+    model = Supplier
+    template_name = "inventory/supplier_list.html"
+    context_object_name = "suppliers"
+
+
+class SupplierCreateView(ContactAdminMixin, CreateView):
+    model = Supplier
+    fields = ("name", "code", "contact_person", "phone", "email", "address", "tax_details", "is_active")
+    template_name = "inventory/supplier_form.html"
+    success_url = reverse_lazy("inventory:supplier_list")
+
+
+class SupplierUpdateView(ContactAdminMixin, UpdateView):
+    model = Supplier
+    fields = ("name", "code", "contact_person", "phone", "email", "address", "tax_details", "is_active")
+    template_name = "inventory/supplier_form.html"
+    success_url = reverse_lazy("inventory:supplier_list")
+
+
+class SupplierDeleteView(ContactAdminMixin, DeleteView):
+    model = Supplier
+    template_name = "inventory/supplier_confirm_delete.html"
+    success_url = reverse_lazy("inventory:supplier_list")
+
+
+class CustomerListView(ContactAdminMixin, ListView):
+    model = Customer
+    template_name = "inventory/customer_list.html"
+    context_object_name = "customers"
+
+
+class CustomerCreateView(ContactAdminMixin, CreateView):
+    model = Customer
+    fields = ("name", "code", "contact_person", "phone", "email", "address", "tax_details", "is_active")
+    template_name = "inventory/customer_form.html"
+    success_url = reverse_lazy("inventory:customer_list")
+
+
+class CustomerUpdateView(ContactAdminMixin, UpdateView):
+    model = Customer
+    fields = ("name", "code", "contact_person", "phone", "email", "address", "tax_details", "is_active")
+    template_name = "inventory/customer_form.html"
+    success_url = reverse_lazy("inventory:customer_list")
+
+
+class CustomerDeleteView(ContactAdminMixin, DeleteView):
+    model = Customer
+    template_name = "inventory/customer_confirm_delete.html"
+    success_url = reverse_lazy("inventory:customer_list")
+
+
+class WarehouseAdminMixin(RoleRequiredMixin):
+    allowed_roles = (UserRole.ADMIN,)
+
+
+class WarehouseListView(WarehouseAdminMixin, ListView):
+    model = Warehouse
+    template_name = "inventory/warehouse_list.html"
+    context_object_name = "warehouses"
+
+
+class WarehouseCreateView(WarehouseAdminMixin, CreateView):
+    model = Warehouse
+    fields = ("name", "code", "address", "is_active")
+    template_name = "inventory/warehouse_form.html"
+    success_url = reverse_lazy("inventory:warehouse_list")
+
+
+class WarehouseUpdateView(WarehouseAdminMixin, UpdateView):
+    model = Warehouse
+    fields = ("name", "code", "address", "is_active")
+    template_name = "inventory/warehouse_form.html"
+    success_url = reverse_lazy("inventory:warehouse_list")
+
+
+class WarehouseDeleteView(WarehouseAdminMixin, DeleteView):
+    model = Warehouse
+    template_name = "inventory/warehouse_confirm_delete.html"
+    success_url = reverse_lazy("inventory:warehouse_list")
+
+
+class LocationListView(WarehouseAdminMixin, ListView):
+    model = Location
+    template_name = "inventory/location_list.html"
+    context_object_name = "locations"
+
+
+class LocationCreateView(WarehouseAdminMixin, CreateView):
+    model = Location
+    fields = ("warehouse", "code", "name", "is_active")
+    template_name = "inventory/location_form.html"
+    success_url = reverse_lazy("inventory:location_list")
+
+
+class LocationUpdateView(WarehouseAdminMixin, UpdateView):
+    model = Location
+    fields = ("warehouse", "code", "name", "is_active")
+    template_name = "inventory/location_form.html"
+    success_url = reverse_lazy("inventory:location_list")
+
+
+class LocationDeleteView(WarehouseAdminMixin, DeleteView):
+    model = Location
+    template_name = "inventory/location_confirm_delete.html"
+    success_url = reverse_lazy("inventory:location_list")
+
+
+class ReceivingMixin(RoleRequiredMixin):
+    allowed_roles = (
+        UserRole.ADMIN,
+        UserRole.WAREHOUSE_STAFF,
+    )
+
+
+class ShipmentListView(ReceivingMixin, ListView):
+    model = Shipment
+    template_name = "inventory/shipment_list.html"
+    context_object_name = "shipments"
+
+
+class ShipmentCreateView(ReceivingMixin, CreateView):
+    model = Shipment
+    fields = ("supplier", "reference_number", "shipment_date", "status")
+    template_name = "inventory/shipment_form.html"
+    success_url = reverse_lazy("inventory:shipment_list")
+
+
+class GRNCreateView(ReceivingMixin, CreateView):
+    model = GoodsReceiptNote
+    fields = ("shipment", "grn_number")
+    template_name = "inventory/grn_form.html"
+    success_url = reverse_lazy("inventory:shipment_list")
+
+    def form_valid(self, form):
+        form.instance.received_by = self.request.user
+        return super().form_valid(form)
+
+
+class StockBatchListView(RoleRequiredMixin, ListView):
+    allowed_roles = (
+        UserRole.ADMIN,
+        UserRole.MANAGER,
+        UserRole.WAREHOUSE_STAFF,
+    )
+    model = StockBatch
+    template_name = "inventory/stock_batch_list.html"
+    context_object_name = "batches"
+
+    def get_queryset(self):
+        queryset = super().get_queryset().select_related(
+            "product",
+            "warehouse",
+            "location",
+            "grn",
+            "grn__shipment",
+        )
+        product = self.request.GET.get("product")
+        warehouse = self.request.GET.get("warehouse")
+        location = self.request.GET.get("location")
+
+        if product:
+            queryset = queryset.filter(product_id=product)
+        if warehouse:
+            queryset = queryset.filter(warehouse_id=warehouse)
+        if location:
+            queryset = queryset.filter(location_id=location)
+        return queryset
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        filtered_batches = context["batches"]
+        context["product_totals"] = (
+            filtered_batches.values("product__name", "product__sku")
+            .annotate(usable=Sum("usable_quantity"))
+            .order_by("product__name")
+        )
+        context["products"] = Product.objects.filter(is_active=True).order_by("name")
+        context["warehouses"] = Warehouse.objects.filter(is_active=True).order_by("name")
+        context["locations"] = Location.objects.filter(is_active=True).select_related("warehouse").order_by(
+            "warehouse__name",
+            "code",
+        )
+        context["selected_product"] = self.request.GET.get("product", "")
+        context["selected_warehouse"] = self.request.GET.get("warehouse", "")
+        context["selected_location"] = self.request.GET.get("location", "")
+        return context
+
+
+class StockBatchCreateView(ReceivingMixin, CreateView):
+    model = StockBatch
+    fields = (
+        "grn",
+        "product",
+        "warehouse",
+        "location",
+        "received_quantity",
+        "damaged_quantity",
+    )
+    template_name = "inventory/stock_batch_form.html"
+    success_url = reverse_lazy("inventory:stock_batch_list")
+
+    def form_valid(self, form):
+        form.instance.created_by = self.request.user
+        return super().form_valid(form)
+
+
+class StockAdjustmentCreateView(ReceivingMixin, CreateView):
+    model = StockAdjustment
+    fields = ("batch", "quantity_change", "reason")
+    template_name = "inventory/stock_adjustment_form.html"
+    success_url = reverse_lazy("inventory:stock_batch_list")
+
+    def form_valid(self, form):
+        form.instance.adjusted_by = self.request.user
+        return super().form_valid(form)
+
+
+class OrderManagerMixin(RoleRequiredMixin):
+    allowed_roles = (
+        UserRole.ADMIN,
+        UserRole.MANAGER,
+    )
+
+
+class OrderListView(OrderManagerMixin, ListView):
+    model = CustomerOrder
+    template_name = "inventory/order_list.html"
+    context_object_name = "orders"
+
+
+class OrderCreateView(OrderManagerMixin, CreateView):
+    model = CustomerOrder
+    fields = ("order_number", "customer", "selling_entity")
+    template_name = "inventory/order_form.html"
+    success_url = reverse_lazy("inventory:order_list")
+
+    def form_valid(self, form):
+        form.instance.created_by = self.request.user
+        form.instance.status = CustomerOrder.Status.PENDING
+        return super().form_valid(form)
+
+
+class OrderDetailView(OrderManagerMixin, DetailView):
+    model = CustomerOrder
+    template_name = "inventory/order_detail.html"
+    context_object_name = "order"
+
+
+class OrderItemCreateView(OrderManagerMixin, CreateView):
+    model = CustomerOrderItem
+    fields = ("product", "quantity")
+    template_name = "inventory/order_item_form.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.order = CustomerOrder.objects.get(pk=kwargs["order_id"])
+        return super().dispatch(request, *args, **kwargs)
+
+    def form_valid(self, form):
+        form.instance.order = self.order
+        return super().form_valid(form)
+
+    def get_success_url(self):
+        return reverse_lazy("inventory:order_detail", kwargs={"pk": self.order.pk})
+
+
+@login_required
+@role_required(UserRole.ADMIN, UserRole.MANAGER)
+def confirm_order(request, pk):
+    from .services import InsufficientStockError, confirm_order_fifo
+
+    if request.method != "POST":
+        raise PermissionDenied
+
+    try:
+        confirm_order_fifo(pk)
+        messages.success(request, "Order confirmed and stock allocated using FIFO.")
+    except InsufficientStockError as error:
+        messages.error(request, str(error))
+
+    return redirect("inventory:order_detail", pk=pk)
+
+
+class DispatchManagerMixin(RoleRequiredMixin):
+    allowed_roles = (
+        UserRole.ADMIN,
+        UserRole.MANAGER,
+    )
+
+
+class DispatchListView(DispatchManagerMixin, ListView):
+    model = Dispatch
+    template_name = "inventory/dispatch_list.html"
+    context_object_name = "dispatches"
+
+
+class DispatchCreateView(DispatchManagerMixin, CreateView):
+    model = Dispatch
+    fields = ("order", "dispatch_date", "vehicle_number")
+    template_name = "inventory/dispatch_form.html"
+    success_url = reverse_lazy("inventory:dispatch_list")
+
+    def form_valid(self, form):
+        form.instance.created_by = self.request.user
+        return super().form_valid(form)
+
+
+class DispatchItemCreateView(DispatchManagerMixin, CreateView):
+    model = DispatchItem
+    fields = ("allocation", "delivered_quantity")
+    template_name = "inventory/dispatch_item_form.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.dispatch_object = Dispatch.objects.get(pk=kwargs["dispatch_id"])
+        return super().dispatch(request, *args, **kwargs)
+
+    def form_valid(self, form):
+        form.instance.dispatch = self.dispatch_object
+        return super().form_valid(form)
+
+    def get_success_url(self):
+        return reverse_lazy("inventory:dispatch_list")
+
+
+@login_required
+@role_required(UserRole.ADMIN, UserRole.MANAGER)
+def confirm_dispatch(request, pk):
+    from .services import DispatchQuantityError, confirm_dispatch as confirm_dispatch_service
+
+    if request.method != "POST":
+        raise PermissionDenied
+
+    try:
+        confirm_dispatch_service(pk)
+        messages.success(request, "Dispatch confirmed.")
+    except DispatchQuantityError as error:
+        messages.error(request, str(error))
+
+    return redirect("inventory:dispatch_list")
+
+
+class InvoiceListView(OrderManagerMixin, ListView):
+    model = Invoice
+    template_name = "inventory/invoice_list.html"
+    context_object_name = "invoices"
+
+
+@login_required
+@role_required(UserRole.ADMIN, UserRole.MANAGER)
+def generate_invoice(request, order_id):
+    if request.method != "POST":
+        raise PermissionDenied
+
+    from .services import generate_invoice as generate_invoice_service
+
+    invoice = generate_invoice_service(order_id, request.user)
+    messages.success(request, f"Invoice {invoice.invoice_number} generated.")
+    return redirect("inventory:invoice_list")
+
+
+@login_required
+@role_required(UserRole.ADMIN)
+def cancel_invoice(request, pk):
+    if request.method != "POST":
+        raise PermissionDenied
+
+    reason = request.POST.get("reason", "").strip()
+    if not reason:
+        messages.error(request, "Cancellation reason is required.")
+        return redirect("inventory:invoice_list")
+
+    from .services import cancel_invoice as cancel_invoice_service
+
+    invoice = cancel_invoice_service(pk, reason, request.user)
+    messages.success(request, f"Invoice {invoice.invoice_number} cancelled.")
+    return redirect("inventory:invoice_list")

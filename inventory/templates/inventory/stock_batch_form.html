@@ -1,0 +1,12 @@
+{% extends "inventory/base.html" %}
+{% block title %}Receive stock | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">Receive stock and create batch</h1>
+<section class="panel">
+    <form method="post">
+        {% csrf_token %}{{ form.as_p }}
+        <button class="logout-button" type="submit">Create batch</button>
+        <a href="{% url 'inventory:stock_batch_list' %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}

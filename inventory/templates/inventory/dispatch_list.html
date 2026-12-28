@@ -1,0 +1,20 @@
+{% extends "inventory/base.html" %}
+{% block title %}Dispatches | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">Dispatches</h1>
+<p><a class="logout-button" href="{% url 'inventory:dispatch_create' %}">Add dispatch</a></p>
+<section class="panel">
+    {% for dispatch in dispatches %}
+    <p>
+        <strong>{{ dispatch.order.order_number }}</strong> - {{ dispatch.vehicle_number }} -
+        {{ dispatch.dispatch_date }} - {{ dispatch.get_status_display }}
+        <a href="{% url 'inventory:dispatch_item_create' dispatch.pk %}">Add dispatched quantity</a>
+        {% if dispatch.status != "CONFIRMED" %}
+        <form method="post" action="{% url 'inventory:dispatch_confirm' dispatch.pk %}" style="display:inline">
+            {% csrf_token %}<button type="submit">Confirm dispatch</button>
+        </form>
+        {% endif %}
+    </p>
+    {% empty %}<div class="empty-state">No dispatches have been added.</div>{% endfor %}
+</section>
+{% endblock %}

@@ -1,0 +1,17 @@
+{% extends "inventory/base.html" %}
+{% block title %}{{ product.name }} | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">{{ product.name }}</h1>
+<section class="panel">
+    <p><strong>Category:</strong> {{ product.category.name }}</p>
+    <p><strong>SKU:</strong> {{ product.sku }}</p>
+    <p><strong>HSN code:</strong> {{ product.hsn_code }}</p>
+    <p><strong>Tax rate:</strong> {{ product.tax_rate }}%</p>
+    <p><strong>Price:</strong> {{ product.price }}</p>
+    <p><strong>Reorder level:</strong> {{ product.reorder_level }}</p>
+    <p><strong>Barcode:</strong> {{ product.barcode|default:"-" }}</p>
+    <p><strong>Status:</strong> {% if product.is_active %}Active{% else %}Inactive{% endif %}</p>
+    <a href="{% url 'inventory:product_update' product.pk %}">Edit</a>
+    <a href="{% url 'inventory:product_delete' product.pk %}">Delete</a>
+</section>
+{% endblock %}

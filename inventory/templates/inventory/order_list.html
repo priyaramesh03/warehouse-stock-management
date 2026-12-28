@@ -1,0 +1,14 @@
+{% extends "inventory/base.html" %}
+{% block title %}Orders | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">Customer orders</h1>
+<p><a class="logout-button" href="{% url 'inventory:order_create' %}">Add order</a></p>
+<section class="panel">
+    {% for order in orders %}
+    <p>
+        <a href="{% url 'inventory:order_detail' order.pk %}"><strong>{{ order.order_number }}</strong></a>
+        - {{ order.customer.name }} - {{ order.selling_entity.name }} - {{ order.get_status_display }}
+    </p>
+    {% empty %}<div class="empty-state">No customer orders have been added.</div>{% endfor %}
+</section>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends "inventory/base.html" %}
+{% block title %}Add order | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">Add customer order</h1>
+<section class="panel">
+    <form method="post">
+        {% csrf_token %}{{ form.as_p }}
+        <button class="logout-button" type="submit">Save</button>
+        <a href="{% url 'inventory:order_list' %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}

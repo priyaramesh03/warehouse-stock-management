@@ -1,0 +1,13 @@
+{% extends "inventory/base.html" %}
+{% block title %}Delete warehouse | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">Delete warehouse</h1>
+<section class="panel">
+    <p>Delete <strong>{{ object.name }}</strong>?</p>
+    <form method="post">
+        {% csrf_token %}
+        <button class="logout-button" type="submit">Delete</button>
+        <a href="{% url 'inventory:warehouse_list' %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}

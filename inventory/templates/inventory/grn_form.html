@@ -1,0 +1,12 @@
+{% extends "inventory/base.html" %}
+{% block title %}Create GRN | Warehouse{% endblock %}
+{% block content %}
+<h1 class="page-heading">Create goods receipt note</h1>
+<section class="panel">
+    <form method="post">
+        {% csrf_token %}{{ form.as_p }}
+        <button class="logout-button" type="submit">Create GRN</button>
+        <a href="{% url 'inventory:shipment_list' %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}
