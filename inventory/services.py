@@ -1,5 +1,7 @@
 from decimal import Decimal
 import logging
+import os
+import sys
 
 from django.core.files.base import ContentFile
 from django.db import transaction
@@ -95,6 +97,8 @@ def confirm_dispatch(dispatch_id):
     )
     if dispatch.status == Dispatch.Status.CONFIRMED:
         return dispatch
+    if not dispatch.items.exists():
+        raise DispatchQuantityError("A dispatch must contain at least one dispatched quantity.")
 
     allocation_ids = []
     for dispatch_item in dispatch.items.select_related("allocation", "allocation__batch").all():
@@ -150,11 +154,19 @@ def generate_invoice(order_id, requested_by):
     try:
         from weasyprint import HTML
 
+        if sys.platform == "win32":
+            gtk_bin = r"C:\Program Files\GTK3-Runtime Win64\bin"
+            if os.path.isdir(gtk_bin):
+                os.environ["PATH"] = gtk_bin + os.pathsep + os.environ.get("PATH", "")
+                if hasattr(os, "add_dll_directory"):
+                    os.add_dll_directory(gtk_bin)
+
         html = render_to_string("inventory/invoice_pdf.html", {
             "invoice": invoice,
             "order": order,
             "entity": entity,
             "items": order.items.select_related("product").all(),
+            "logo_url": entity.logo.path if entity.logo else "",
         })
         pdf_bytes = HTML(string=html).write_pdf()
         invoice.pdf_file.save(

@@ -4,6 +4,7 @@
 <body>
     <h1>Invoice {{ invoice.invoice_number }}</h1>
     <h2>{{ entity.name }}</h2>
+    {% if logo_url %}<img src="{{ logo_url }}" alt="{{ entity.name }}" style="max-height:80px">{% endif %}
     <p>{{ entity.address }}</p>
     {% if entity.tax_details %}<p>Tax: {{ entity.tax_details }}</p>{% endif %}
     <p>Customer: {{ order.customer.name }}</p>

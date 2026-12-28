@@ -826,6 +826,22 @@ class DispatchAndInvoiceTests(TestCase):
         with self.assertRaises(ValidationError):
             invalid_item.full_clean()
 
+        empty_dispatch = Dispatch.objects.create(
+            order=CustomerOrder.objects.create(
+                order_number='DISP-EMPTY',
+                customer=self.customer,
+                selling_entity=self.entity,
+                status=CustomerOrder.Status.CONFIRMED,
+                created_by=self.manager,
+            ),
+            vehicle_number='TN-03-9999',
+            created_by=self.manager,
+        )
+        from .services import DispatchQuantityError
+
+        with self.assertRaises(DispatchQuantityError):
+            confirm_dispatch(empty_dispatch.pk)
+
     def test_invoice_uses_entity_sequence_and_cancellation_is_audited(self):
         from .services import cancel_invoice, generate_invoice
 
@@ -835,6 +851,8 @@ class DispatchAndInvoiceTests(TestCase):
         self.assertEqual(invoice.selling_entity, self.entity)
         self.assertEqual(invoice.amount, Decimal('500.00'))
         self.assertEqual(invoice.tax_amount, Decimal('90.00'))
+        self.assertTrue(invoice.pdf_file)
+        self.assertTrue(invoice.pdf_file.name.endswith('.pdf'))
 
         cancel_invoice(invoice.pk, 'Customer cancelled', self.manager)
         invoice.refresh_from_db()
