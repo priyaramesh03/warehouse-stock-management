@@ -548,6 +548,40 @@ class ShipmentAndStockTests(TestCase):
         self.assertEqual(batch.usable_quantity, 5)
         self.assertEqual(StockAdjustment.objects.count(), 1)
 
+    def test_stock_adjustment_cannot_make_usable_quantity_negative(self):
+        shipment = Shipment.objects.create(
+            supplier=self.supplier,
+            reference_number='SHIP-NEG',
+        )
+        grn = GoodsReceiptNote.objects.create(
+            shipment=shipment,
+            grn_number='GRN-NEG',
+            received_by=self.staff,
+        )
+        batch = StockBatch.objects.create(
+            grn=grn,
+            product=self.product,
+            warehouse=self.warehouse,
+            location=self.location,
+            received_quantity=2,
+            damaged_quantity=0,
+            created_by=self.staff,
+        )
+
+        adjustment = StockAdjustment(
+            batch=batch,
+            quantity_change=-3,
+            reason='Invalid cycle count correction',
+            adjusted_by=self.staff,
+        )
+
+        with self.assertRaises(ValidationError):
+            adjustment.save()
+
+        batch.refresh_from_db()
+        self.assertEqual(batch.usable_quantity, 2)
+        self.assertFalse(StockAdjustment.objects.filter(batch=batch).exists())
+
     def test_stock_view_filters_by_product_warehouse_and_location(self):
         shipment = Shipment.objects.create(
             supplier=self.supplier,
@@ -854,6 +888,27 @@ class DispatchAndInvoiceTests(TestCase):
         with self.assertRaises(DispatchQuantityError):
             confirm_dispatch(empty_dispatch.pk)
 
+        mismatched_order = CustomerOrder.objects.create(
+            order_number='DISP-MISMATCH',
+            customer=self.customer,
+            selling_entity=self.entity,
+            status=CustomerOrder.Status.CONFIRMED,
+            created_by=self.manager,
+        )
+        mismatched_dispatch = Dispatch.objects.create(
+            order=mismatched_order,
+            vehicle_number='TN-04-2468',
+            created_by=self.manager,
+        )
+        DispatchItem.objects.create(
+            dispatch=mismatched_dispatch,
+            allocation=self.allocation,
+            delivered_quantity=5,
+        )
+
+        with self.assertRaises(DispatchQuantityError):
+            confirm_dispatch(mismatched_dispatch.pk)
+
     def test_invoice_uses_entity_sequence_and_cancellation_is_audited(self):
         from .services import cancel_invoice, generate_invoice
 
@@ -874,3 +929,34 @@ class DispatchAndInvoiceTests(TestCase):
         self.assertEqual(InvoiceCancellation.objects.count(), 1)
         self.entity.refresh_from_db()
         self.assertEqual(self.entity.invoice_sequence, 2)
+
+    def test_invoice_sequences_are_independent_for_each_selling_entity(self):
+        from .services import generate_invoice
+
+        other_entity = SellingEntity.objects.create(
+            name='Other Dispatch Entity',
+            code='OTHER-DISP',
+            address='Other address',
+            invoice_prefix='OTHER',
+            invoice_sequence=7,
+        )
+        other_order = CustomerOrder.objects.create(
+            order_number='OTHER-DISP-ORDER',
+            customer=self.customer,
+            selling_entity=other_entity,
+            status=CustomerOrder.Status.CONFIRMED,
+            created_by=self.manager,
+        )
+        CustomerOrderItem.objects.create(
+            order=other_order,
+            product=self.product,
+            quantity=2,
+        )
+
+        invoice = generate_invoice(other_order.pk, self.manager)
+
+        self.assertEqual(invoice.invoice_number, 'OTHER-7')
+        other_entity.refresh_from_db()
+        self.assertEqual(other_entity.invoice_sequence, 8)
+        self.entity.refresh_from_db()
+        self.assertEqual(self.entity.invoice_sequence, 1)

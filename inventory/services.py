@@ -101,8 +101,16 @@ def confirm_dispatch(dispatch_id):
         raise DispatchQuantityError("A dispatch must contain at least one dispatched quantity.")
 
     allocation_ids = []
-    for dispatch_item in dispatch.items.select_related("allocation", "allocation__batch").all():
+    for dispatch_item in dispatch.items.select_related(
+        "allocation",
+        "allocation__batch",
+        "allocation__order_item",
+    ).all():
         allocation = dispatch_item.allocation
+        if allocation.order_item.order_id != dispatch.order_id:
+            raise DispatchQuantityError(
+                "A dispatch item must use an allocation from the dispatch order."
+            )
         if dispatch_item.delivered_quantity > allocation.quantity:
             raise DispatchQuantityError(
                 f"Delivered quantity for {allocation.batch.batch_number} "
