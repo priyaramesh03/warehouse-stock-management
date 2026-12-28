@@ -2,6 +2,19 @@
 {% block title %}Invoices | Warehouse{% endblock %}
 {% block content %}
 <h1 class="page-heading">Invoices</h1>
+<section class="panel filter-panel">
+    <form method="get" class="filter-form">
+        <input type="search" name="q" value="{{ q }}" placeholder="Search invoice, order, or entity" aria-label="Search invoices">
+        <select name="status" aria-label="Filter invoice status">
+            <option value="">All statuses</option>
+            {% for value,label in statuses %}
+            <option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        <button class="logout-button" type="submit">Filter</button>
+        <a href="{% url 'inventory:invoice_list' %}">Clear</a>
+    </form>
+</section>
 <section class="panel">
     {% for invoice in invoices %}
     <p>

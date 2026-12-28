@@ -3,6 +3,19 @@
 {% block content %}
 <h1 class="page-heading">Customer orders</h1>
 <p><a class="logout-button" href="{% url 'inventory:order_create' %}">Add order</a></p>
+<section class="panel filter-panel">
+    <form method="get" class="filter-form">
+        <input type="search" name="q" value="{{ q }}" placeholder="Search order, customer, or entity" aria-label="Search orders">
+        <select name="status" aria-label="Filter order status">
+            <option value="">All statuses</option>
+            {% for value,label in statuses %}
+            <option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        <button class="logout-button" type="submit">Filter</button>
+        <a href="{% url 'inventory:order_list' %}">Clear</a>
+    </form>
+</section>
 <section class="panel">
     {% for order in orders %}
     <p>

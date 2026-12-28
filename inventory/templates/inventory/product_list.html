@@ -3,6 +3,13 @@
 {% block content %}
 <h1 class="page-heading">Products</h1>
 <p><a class="logout-button" href="{% url 'inventory:product_create' %}">Add product</a></p>
+<section class="panel filter-panel">
+    <form method="get" class="filter-form">
+        <input type="search" name="q" value="{{ q }}" placeholder="Search name, SKU, or barcode" aria-label="Search products">
+        <button class="logout-button" type="submit">Search</button>
+        <a href="{% url 'inventory:product_list' %}">Clear</a>
+    </form>
+</section>
 <section class="panel">
     <table>
         <thead><tr><th>Name</th><th>SKU</th><th>Category</th><th>Price</th><th>Status</th><th></th></tr></thead>

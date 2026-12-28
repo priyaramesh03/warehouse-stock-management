@@ -3,7 +3,8 @@
 {% block content %}
 <h1 class="page-heading">Stock batches</h1>
 <section class="panel">
-    <form method="get">
+    <form method="get" class="filter-form">
+        <input type="search" name="q" value="{{ q }}" placeholder="Search batch or product" aria-label="Search stock">
         <label for="product">Product</label>
         <select id="product" name="product">
             <option value="">All products</option>

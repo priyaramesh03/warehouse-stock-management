@@ -31,6 +31,7 @@
                     <a class="nav-link" href="{% url 'inventory:warehouse_list' %}"><span class="nav-icon">W</span>Warehouses</a>
                     <a class="nav-link" href="{% url 'inventory:location_list' %}"><span class="nav-icon">L</span>Rack/Bin locations</a>
                 {% endif %}
+                <a class="nav-link" href="{% url 'inventory:barcode_lookup' %}"><span class="nav-icon">||||</span>Barcode lookup</a>
                 {% has_warehouse_permission request.user "receive_stock" as can_receive_stock %}
                 {% if can_receive_stock %}
                     <a class="nav-link" href="{% url 'inventory:shipment_list' %}"><span class="nav-icon">I</span>Shipments</a>

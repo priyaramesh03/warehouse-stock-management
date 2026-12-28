@@ -1,5 +1,6 @@
 from django.contrib.auth.decorators import login_required
-from django.db.models import Sum
+from django.db.models import Q, Sum
+from django.http import HttpResponse
 from django.utils import timezone
 from datetime import timedelta
 from django.shortcuts import render, redirect
@@ -159,6 +160,116 @@ def reports(request):
     })
 
 
+@login_required
+@role_required(UserRole.ADMIN, UserRole.MANAGER)
+def export_reports_excel(request):
+    from openpyxl import Workbook
+
+    stock_by_warehouse = (
+        StockBatch.objects.values("warehouse__name")
+        .annotate(usable=Sum("usable_quantity"))
+        .filter(usable__gt=0)
+        .order_by("warehouse__name")
+    )
+    old_batch_threshold = timezone.now() - timedelta(days=90)
+    old_batches = StockBatch.objects.filter(
+        usable_quantity__gt=0,
+        received_at__lt=old_batch_threshold,
+    ).select_related("product", "warehouse", "location").order_by("received_at")
+    sales_by_entity = (
+        Invoice.objects.filter(status=Invoice.Status.ISSUED)
+        .values("selling_entity__name")
+        .annotate(sales=Sum("amount"), tax=Sum("tax_amount"))
+        .order_by("-sales")
+    )
+    damaged_batches = StockBatch.objects.filter(damaged_quantity__gt=0).select_related(
+        "product", "warehouse", "location"
+    ).order_by("-damaged_quantity")
+    product_totals = (
+        StockBatch.objects.values(
+            "product__name",
+            "product__sku",
+            "product__reorder_level",
+        )
+        .annotate(usable=Sum("usable_quantity"))
+        .order_by("product__name")
+    )
+    low_stock = [
+        item for item in product_totals
+        if item["usable"] is not None
+        and item["usable"] <= item["product__reorder_level"]
+    ]
+
+    workbook = Workbook()
+    warehouse_sheet = workbook.active
+    warehouse_sheet.title = "Warehouse Stock"
+    warehouse_sheet.append(["Warehouse", "Usable Units"])
+    for row in stock_by_warehouse:
+        warehouse_sheet.append([row["warehouse__name"], row["usable"]])
+
+    low_stock_sheet = workbook.create_sheet("Low Stock")
+    low_stock_sheet.append(["Product", "SKU", "Usable", "Reorder Level"])
+    for row in low_stock:
+        low_stock_sheet.append([
+            row["product__name"],
+            row["product__sku"],
+            row["usable"],
+            row["product__reorder_level"],
+        ])
+
+    old_stock_sheet = workbook.create_sheet("Old Stock")
+    old_stock_sheet.append(["Product", "SKU", "Batch", "Warehouse", "Location", "Usable"])
+    for batch in old_batches:
+        old_stock_sheet.append([
+            batch.product.name,
+            batch.product.sku,
+            batch.batch_number,
+            batch.warehouse.name,
+            batch.location.code,
+            batch.usable_quantity,
+        ])
+
+    sales_sheet = workbook.create_sheet("Entity Sales")
+    sales_sheet.append(["Selling Entity", "Sales", "Tax"])
+    for row in sales_by_entity:
+        sales_sheet.append([
+            row["selling_entity__name"],
+            row["sales"],
+            row["tax"],
+        ])
+
+    damaged_sheet = workbook.create_sheet("Damaged Goods")
+    damaged_sheet.append(["Product", "SKU", "Damaged", "Warehouse", "Location"])
+    for batch in damaged_batches:
+        damaged_sheet.append([
+            batch.product.name,
+            batch.product.sku,
+            batch.damaged_quantity,
+            batch.warehouse.name,
+            batch.location.code,
+        ])
+
+    response = HttpResponse(
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = 'attachment; filename="warehouse_report.xlsx"'
+    workbook.save(response)
+    return response
+
+
+@login_required
+@role_required(UserRole.ADMIN, UserRole.MANAGER, UserRole.WAREHOUSE_STAFF)
+def barcode_lookup(request):
+    barcode = request.GET.get("barcode", "").strip()
+    product = None
+    if barcode:
+        product = Product.objects.filter(barcode=barcode).select_related("category").first()
+    return render(request, "inventory/barcode_lookup.html", {
+        "barcode": barcode,
+        "product": product,
+    })
+
+
 class SellingEntityAdminMixin(RoleRequiredMixin):
     allowed_roles = (UserRole.ADMIN,)
 
@@ -251,6 +362,22 @@ class ProductListView(ProductAdminMixin, ListView):
     model = Product
     template_name = "inventory/product_list.html"
     context_object_name = "products"
+
+    def get_queryset(self):
+        queryset = super().get_queryset().select_related("category")
+        query = self.request.GET.get("q", "").strip()
+        if query:
+            queryset = queryset.filter(
+                Q(name__icontains=query)
+                | Q(sku__icontains=query)
+                | Q(barcode__icontains=query)
+            )
+        return queryset
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["q"] = self.request.GET.get("q", "")
+        return context
 
 
 class ProductDetailView(ProductAdminMixin, DetailView):
@@ -460,10 +587,17 @@ class StockBatchListView(RoleRequiredMixin, ListView):
             "grn",
             "grn__shipment",
         )
+        query = self.request.GET.get("q", "").strip()
         product = self.request.GET.get("product")
         warehouse = self.request.GET.get("warehouse")
         location = self.request.GET.get("location")
 
+        if query:
+            queryset = queryset.filter(
+                Q(batch_number__icontains=query)
+                | Q(product__name__icontains=query)
+                | Q(product__sku__icontains=query)
+            )
         if product:
             queryset = queryset.filter(product_id=product)
         if warehouse:
@@ -489,6 +623,7 @@ class StockBatchListView(RoleRequiredMixin, ListView):
         context["selected_product"] = self.request.GET.get("product", "")
         context["selected_warehouse"] = self.request.GET.get("warehouse", "")
         context["selected_location"] = self.request.GET.get("location", "")
+        context["q"] = self.request.GET.get("q", "")
         return context
 
 
@@ -532,6 +667,27 @@ class OrderListView(OrderManagerMixin, ListView):
     model = CustomerOrder
     template_name = "inventory/order_list.html"
     context_object_name = "orders"
+
+    def get_queryset(self):
+        queryset = super().get_queryset().select_related("customer", "selling_entity")
+        query = self.request.GET.get("q", "").strip()
+        status = self.request.GET.get("status", "")
+        if query:
+            queryset = queryset.filter(
+                Q(order_number__icontains=query)
+                | Q(customer__name__icontains=query)
+                | Q(selling_entity__name__icontains=query)
+            )
+        if status:
+            queryset = queryset.filter(status=status)
+        return queryset
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["q"] = self.request.GET.get("q", "")
+        context["selected_status"] = self.request.GET.get("status", "")
+        context["statuses"] = CustomerOrder.Status.choices
+        return context
 
 
 class OrderCreateView(OrderManagerMixin, CreateView):
@@ -649,6 +805,27 @@ class InvoiceListView(OrderManagerMixin, ListView):
     model = Invoice
     template_name = "inventory/invoice_list.html"
     context_object_name = "invoices"
+
+    def get_queryset(self):
+        queryset = super().get_queryset().select_related("selling_entity", "order")
+        query = self.request.GET.get("q", "").strip()
+        status = self.request.GET.get("status", "")
+        if query:
+            queryset = queryset.filter(
+                Q(invoice_number__icontains=query)
+                | Q(selling_entity__name__icontains=query)
+                | Q(order__order_number__icontains=query)
+            )
+        if status:
+            queryset = queryset.filter(status=status)
+        return queryset
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["q"] = self.request.GET.get("q", "")
+        context["selected_status"] = self.request.GET.get("status", "")
+        context["statuses"] = Invoice.Status.choices
+        return context
 
 
 @login_required

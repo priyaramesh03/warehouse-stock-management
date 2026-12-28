@@ -1,0 +1,26 @@
+{% extends "inventory/base.html" %}
+{% block title %}Barcode lookup | Warehouse{% endblock %}
+{% block breadcrumb %}BARCODE LOOKUP{% endblock %}
+{% block content %}
+<h1 class="page-heading">Barcode lookup</h1>
+<section class="panel filter-panel">
+    <form method="get" class="filter-form">
+        <input type="search" name="barcode" value="{{ barcode }}" placeholder="Scan or enter barcode" autofocus aria-label="Barcode">
+        <button class="logout-button" type="submit">Look up</button>
+    </form>
+</section>
+{% if barcode %}
+<section class="panel">
+    {% if product %}
+    <h2 class="section-heading">{{ product.name }}</h2>
+    <p><strong>SKU:</strong> {{ product.sku }}</p>
+    <p><strong>Barcode:</strong> {{ product.barcode }}</p>
+    <p><strong>Category:</strong> {{ product.category.name }}</p>
+    <p><strong>Price:</strong> {{ product.price }}</p>
+    <p><strong>Status:</strong> {% if product.is_active %}Active{% else %}Inactive{% endif %}</p>
+    {% else %}
+    <div class="empty-state">No product found for barcode "{{ barcode }}".</div>
+    {% endif %}
+</section>
+{% endif %}
+{% endblock %}

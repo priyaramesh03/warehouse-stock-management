@@ -5,6 +5,7 @@ from django.urls import reverse
 from django.utils import timezone
 from datetime import timedelta
 from decimal import Decimal
+from io import BytesIO
 
 from .models import (
     Category,
@@ -960,3 +961,66 @@ class DispatchAndInvoiceTests(TestCase):
         self.assertEqual(other_entity.invoice_sequence, 8)
         self.entity.refresh_from_db()
         self.assertEqual(self.entity.invoice_sequence, 1)
+
+
+class OptionalFeatureTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username='optional_admin',
+            password='Secure-test-password-123',
+        )
+        self.admin.warehouse_profile.role = UserRole.ADMIN
+        self.admin.warehouse_profile.save(update_fields=['role'])
+        self.category = Category.objects.create(
+            name='Optional Category',
+            code='OPTIONAL-CAT',
+        )
+        self.product = Product.objects.create(
+            category=self.category,
+            name='Scannable Widget',
+            sku='SCAN-001',
+            hsn_code='1234',
+            tax_rate='18.00',
+            price='25.00',
+            barcode='8901234567890',
+        )
+
+    def test_product_search_matches_name_sku_and_barcode(self):
+        self.client.force_login(self.admin)
+
+        by_name = self.client.get(reverse('inventory:product_list'), {'q': 'Scannable'})
+        by_sku = self.client.get(reverse('inventory:product_list'), {'q': 'SCAN-001'})
+        by_barcode = self.client.get(reverse('inventory:product_list'), {'q': '890123'})
+
+        self.assertContains(by_name, 'Scannable Widget')
+        self.assertContains(by_sku, 'Scannable Widget')
+        self.assertContains(by_barcode, 'Scannable Widget')
+
+    def test_barcode_lookup_finds_product_and_reports_missing_barcode(self):
+        self.client.force_login(self.admin)
+
+        found = self.client.get(reverse('inventory:barcode_lookup'), {
+            'barcode': '8901234567890',
+        })
+        missing = self.client.get(reverse('inventory:barcode_lookup'), {
+            'barcode': 'NOT-IN-SYSTEM',
+        })
+
+        self.assertContains(found, 'Scannable Widget')
+        self.assertContains(found, '8901234567890')
+        self.assertContains(missing, 'No product found')
+
+    def test_reports_export_returns_excel_workbook(self):
+        from openpyxl import load_workbook
+
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse('inventory:reports_export'))
+
+        self.assertEqual(
+            response['Content-Type'],
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        self.assertIn('warehouse_report.xlsx', response['Content-Disposition'])
+        workbook = load_workbook(BytesIO(response.content))
+        self.assertIn('Warehouse Stock', workbook.sheetnames)
+        self.assertIn('Low Stock', workbook.sheetnames)

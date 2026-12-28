@@ -59,6 +59,18 @@ a { color: inherit; }
 .simple-list span { color: var(--muted); font-size: 12px; }
 .alert-row { margin-top: 12px; border-left: 3px solid var(--orange); padding: 8px 10px; background: #fff8f3; }
 .alert-row.damaged { border-left-color: #a33a32; background: #fff4f3; }
+.filter-panel { min-height: auto; margin-bottom: 14px; }
+.filter-form { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.filter-form input, .filter-form select { min-width: 180px; border: 1px solid var(--line); border-radius: 5px; padding: 8px 10px; background: var(--white); color: var(--ink); font: inherit; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+
+@media (max-width: 850px) {
+    .topbar { align-items: flex-start; }
+    .filter-form input, .filter-form select { width: 100%; }
+    .panel { overflow-x: auto; }
+}
 
 @media (max-width: 850px) {
     .app { grid-template-columns: 190px minmax(0, 1fr); }
