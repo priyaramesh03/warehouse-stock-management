@@ -35,6 +35,9 @@ Set `DB_ENGINE=postgresql` and provide `DB_NAME`, `DB_USER`, `DB_PASSWORD`,
 `DB_HOST`, and `DB_PORT`.
 
 Set `DJANGO_SECRET_KEY` to a secure random value outside development.
+Set `DJANGO_ALLOWED_HOSTS` to a comma-separated list of production domains.
+Set `DJANGO_CSRF_TRUSTED_ORIGINS` to the full HTTPS origins, for example
+`https://warehouse.example.com`.
 
 ## Tests
 
