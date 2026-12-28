@@ -136,8 +136,20 @@ class RoleBasedAccessTests(TestCase):
         self.assertTrue(user_has_warehouse_permission(self.admin, 'manage_users'))
         self.assertFalse(user_has_warehouse_permission(self.manager, 'manage_users'))
         self.assertTrue(user_has_warehouse_permission(self.manager, 'view_reports'))
+        self.assertTrue(user_has_warehouse_permission(self.staff, 'record_dispatches'))
         self.assertFalse(user_has_warehouse_permission(self.staff, 'manage_dispatches'))
         self.assertTrue(user_has_warehouse_permission(self.staff, 'receive_stock'))
+
+    def test_staff_can_record_dispatch_but_cannot_confirm_it(self):
+        self.login(self.staff)
+
+        list_response = self.client.get(reverse('inventory:dispatch_list'))
+        create_response = self.client.get(reverse('inventory:dispatch_create'))
+        confirm_response = self.client.post(reverse('inventory:dispatch_confirm', args=[999]))
+
+        self.assertEqual(list_response.status_code, 200)
+        self.assertEqual(create_response.status_code, 200)
+        self.assertEqual(confirm_response.status_code, 403)
 
     def test_admin_area_is_limited_to_admin_role(self):
         self.login(self.manager)

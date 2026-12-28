@@ -34,6 +34,7 @@ ROLE_PERMISSIONS = {
         "view_dashboard",
         "receive_stock",
         "adjust_stock",
+        "record_dispatches",
     },
 }
 

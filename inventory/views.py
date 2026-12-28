@@ -590,6 +590,7 @@ class DispatchManagerMixin(RoleRequiredMixin):
     allowed_roles = (
         UserRole.ADMIN,
         UserRole.MANAGER,
+        UserRole.WAREHOUSE_STAFF,
     )
 
 
