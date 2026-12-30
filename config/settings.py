@@ -23,13 +23,21 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv(
-    'DJANGO_SECRET_KEY',
-    'django-insecure-development-key-not-for-production',
-)
+DJANGO_ENV = os.getenv('DJANGO_ENV', 'development').strip().lower()
+PRODUCTION = DJANGO_ENV in ('production', 'prod')
+SECRET_KEY = os.getenv('DJANGO_SECRET_KEY')
+if not SECRET_KEY:
+    if PRODUCTION:
+        raise ImproperlyConfigured(
+            'DJANGO_SECRET_KEY is required when DJANGO_ENV=production.'
+        )
+    SECRET_KEY = 'django-insecure-development-key-not-for-production'
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv('DJANGO_DEBUG', 'True').lower() in ('true', '1', 'yes')
+DEBUG = (
+    False if PRODUCTION
+    else os.getenv('DJANGO_DEBUG', 'True').lower() in ('true', '1', 'yes')
+)
 
 ALLOWED_HOSTS = [
     host.strip()
@@ -38,12 +46,38 @@ ALLOWED_HOSTS = [
 ]
 if DEBUG and not ALLOWED_HOSTS:
     ALLOWED_HOSTS = ['localhost', '127.0.0.1']
+if PRODUCTION and not ALLOWED_HOSTS:
+    raise ImproperlyConfigured(
+        'DJANGO_ALLOWED_HOSTS is required when DJANGO_ENV=production.'
+    )
 
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.getenv('DJANGO_CSRF_TRUSTED_ORIGINS', '').split(',')
     if origin.strip()
 ]
+if PRODUCTION and not CSRF_TRUSTED_ORIGINS:
+    raise ImproperlyConfigured(
+        'DJANGO_CSRF_TRUSTED_ORIGINS is required when DJANGO_ENV=production.'
+    )
+SECURE_SSL_REDIRECT = os.getenv(
+    'DJANGO_SECURE_SSL_REDIRECT',
+    'True' if PRODUCTION else 'False',
+).lower() in ('true', '1', 'yes')
+SESSION_COOKIE_SECURE = os.getenv(
+    'DJANGO_SESSION_COOKIE_SECURE',
+    'True' if PRODUCTION else 'False',
+).lower() in ('true', '1', 'yes')
+CSRF_COOKIE_SECURE = os.getenv(
+    'DJANGO_CSRF_COOKIE_SECURE',
+    'True' if PRODUCTION else 'False',
+).lower() in ('true', '1', 'yes')
+SECURE_HSTS_SECONDS = int(os.getenv(
+    'DJANGO_SECURE_HSTS_SECONDS',
+    '31536000' if PRODUCTION else '0',
+))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = PRODUCTION
+SECURE_HSTS_PRELOAD = PRODUCTION
 
 
 # Application definition

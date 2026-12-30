@@ -232,6 +232,12 @@ class StockBatch(models.Model):
 
     def clean(self):
         super().clean()
+        if self.received_quantity < 0:
+            from django.core.exceptions import ValidationError
+            raise ValidationError("Received quantity cannot be negative.")
+        if self.damaged_quantity < 0:
+            from django.core.exceptions import ValidationError
+            raise ValidationError("Damaged quantity cannot be negative.")
         if self.damaged_quantity > self.received_quantity:
             from django.core.exceptions import ValidationError
             raise ValidationError("Damaged quantity cannot exceed received quantity.")
@@ -242,8 +248,31 @@ class StockBatch(models.Model):
     def save(self, *args, **kwargs):
         if not self.batch_number:
             self.batch_number = f"BATCH-{timezone.now():%Y%m%d}-{uuid.uuid4().hex[:8].upper()}"
-        update_fields = kwargs.get("update_fields")
-        if not update_fields or "usable_quantity" not in update_fields:
+        if self.pk:
+            previous = (
+                type(self).objects.filter(pk=self.pk)
+                .values("received_quantity", "damaged_quantity")
+                .first()
+            )
+            if previous and (
+                previous["received_quantity"] != self.received_quantity
+                or previous["damaged_quantity"] != self.damaged_quantity
+            ):
+                from django.core.exceptions import ValidationError
+                raise ValidationError(
+                    "Received and damaged quantities are immutable; "
+                    "use an explicit stock adjustment."
+                )
+        else:
+            if self.received_quantity < 0:
+                from django.core.exceptions import ValidationError
+                raise ValidationError("Received quantity cannot be negative.")
+            if self.damaged_quantity < 0:
+                from django.core.exceptions import ValidationError
+                raise ValidationError("Damaged quantity cannot be negative.")
+            if self.damaged_quantity > self.received_quantity:
+                from django.core.exceptions import ValidationError
+                raise ValidationError("Damaged quantity cannot exceed received quantity.")
             self.usable_quantity = self.received_quantity - self.damaged_quantity
         super().save(*args, **kwargs)
 
@@ -265,6 +294,13 @@ class StockAdjustment(models.Model):
         on_delete=models.PROTECT,
         related_name="stock_adjustments",
     )
+    reversal_of = models.OneToOneField(
+        "self",
+        on_delete=models.PROTECT,
+        related_name="reversal",
+        null=True,
+        blank=True,
+    )
 
     class Meta:
         ordering = ("-adjusted_at", "-id")
@@ -277,15 +313,37 @@ class StockAdjustment(models.Model):
 
     def save(self, *args, **kwargs):
         from django.db import transaction
+        from django.core.exceptions import ValidationError
 
         with transaction.atomic():
+            if self.pk:
+                raise ValidationError(
+                    "Posted stock adjustments are immutable; create a reversal instead."
+                )
+            if self.quantity_change == 0:
+                raise ValidationError("Quantity change cannot be zero.")
+            if self.reversal_of_id:
+                original = type(self).objects.select_for_update().get(pk=self.reversal_of_id)
+                if original.batch_id != self.batch_id:
+                    raise ValidationError("A reversal must use the original adjustment batch.")
+                if self.quantity_change != -original.quantity_change:
+                    raise ValidationError(
+                        "A reversal quantity must be the opposite of the original adjustment."
+                    )
+
             batch = StockBatch.objects.select_for_update().get(pk=self.batch_id)
             if batch.usable_quantity + self.quantity_change < 0:
-                from django.core.exceptions import ValidationError
                 raise ValidationError("Stock adjustment cannot make usable quantity negative.")
             batch.usable_quantity += self.quantity_change
             batch.save(update_fields=["usable_quantity"])
             super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+
+        raise ValidationError(
+            "Stock adjustments are audit records; create a reversing adjustment instead."
+        )
 
 
 class CustomerOrder(models.Model):
@@ -324,6 +382,24 @@ class CustomerOrder(models.Model):
         return self.order_number
 
 
+class OrderCancellation(models.Model):
+    order = models.OneToOneField(
+        CustomerOrder,
+        on_delete=models.PROTECT,
+        related_name="cancellation",
+    )
+    reason = models.CharField(max_length=255)
+    cancelled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="cancelled_orders",
+    )
+    cancelled_at = models.DateTimeField(default=timezone.now)
+
+    def __str__(self):
+        return f"{self.order.order_number} cancelled"
+
+
 class CustomerOrderItem(models.Model):
     order = models.ForeignKey(
         CustomerOrder,
@@ -336,6 +412,16 @@ class CustomerOrderItem(models.Model):
         related_name="order_items",
     )
     quantity = models.PositiveIntegerField()
+    unit_price = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=0,
+    )
+    tax_rate = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=0,
+    )
 
     class Meta:
         constraints = [
@@ -344,6 +430,37 @@ class CustomerOrderItem(models.Model):
                 name="unique_product_per_order",
             )
         ]
+
+    def clean(self):
+        super().clean()
+        if self.quantity <= 0:
+            from django.core.exceptions import ValidationError
+            raise ValidationError("Order item quantity must be greater than zero.")
+
+    def save(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        from django.db import transaction
+
+        with transaction.atomic():
+            order = CustomerOrder.objects.select_for_update().get(pk=self.order_id)
+            if order.status != CustomerOrder.Status.PENDING:
+                raise ValidationError("Items can only be changed on pending orders.")
+            if self.quantity <= 0:
+                raise ValidationError("Order item quantity must be greater than zero.")
+            if not self.pk:
+                self.unit_price = self.product.price
+                self.tax_rate = self.product.tax_rate
+            super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        from django.db import transaction
+
+        with transaction.atomic():
+            order = CustomerOrder.objects.select_for_update().get(pk=self.order_id)
+            if order.status != CustomerOrder.Status.PENDING:
+                raise ValidationError("Items can only be changed on pending orders.")
+            return super().delete(*args, **kwargs)
 
     def __str__(self):
         return f"{self.order.order_number} - {self.product.sku}"
@@ -370,6 +487,36 @@ class OrderBatchAllocation(models.Model):
                 name="unique_batch_per_order_item",
             )
         ]
+
+    def clean(self):
+        super().clean()
+        if self.quantity <= 0:
+            from django.core.exceptions import ValidationError
+            raise ValidationError("Allocated quantity must be greater than zero.")
+
+    def save(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        from django.db import transaction
+
+        with transaction.atomic():
+            order = CustomerOrder.objects.select_for_update().get(
+                pk=self.order_item.order_id
+            )
+            if order.status != CustomerOrder.Status.PENDING:
+                raise ValidationError("Allocations cannot be changed after order confirmation.")
+            super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        from django.db import transaction
+
+        with transaction.atomic():
+            order = CustomerOrder.objects.select_for_update().get(
+                pk=self.order_item.order_id
+            )
+            if order.status != CustomerOrder.Status.PENDING:
+                raise ValidationError("Allocations cannot be changed after order confirmation.")
+            return super().delete(*args, **kwargs)
 
     def __str__(self):
         return f"{self.order_item.order.order_number}: {self.quantity}"
@@ -430,11 +577,34 @@ class DispatchItem(models.Model):
 
     def clean(self):
         super().clean()
+        if self.delivered_quantity <= 0:
+            from django.core.exceptions import ValidationError
+            raise ValidationError("Delivered quantity must be greater than zero.")
         if self.delivered_quantity > self.allocation.quantity:
             from django.core.exceptions import ValidationError
             raise ValidationError(
                 "Delivered quantity cannot exceed the allocated quantity."
             )
+
+    def save(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        from django.db import transaction
+
+        with transaction.atomic():
+            dispatch = Dispatch.objects.select_for_update().get(pk=self.dispatch_id)
+            if dispatch.status != Dispatch.Status.PENDING:
+                raise ValidationError("Items can only be changed on pending dispatches.")
+            super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        from django.db import transaction
+
+        with transaction.atomic():
+            dispatch = Dispatch.objects.select_for_update().get(pk=self.dispatch_id)
+            if dispatch.status != Dispatch.Status.PENDING:
+                raise ValidationError("Items can only be changed on pending dispatches.")
+            return super().delete(*args, **kwargs)
 
     def __str__(self):
         return f"{self.dispatch.order.order_number}: {self.delivered_quantity}"

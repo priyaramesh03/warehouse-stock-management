@@ -53,6 +53,7 @@ urlpatterns = [
     path('orders/<int:pk>/', views.OrderDetailView.as_view(), name='order_detail'),
     path('orders/<int:order_id>/items/add/', views.OrderItemCreateView.as_view(), name='order_item_create'),
     path('orders/<int:pk>/confirm/', views.confirm_order, name='order_confirm'),
+    path('orders/<int:pk>/cancel/', views.cancel_order, name='order_cancel'),
     path('dispatches/', views.DispatchListView.as_view(), name='dispatch_list'),
     path('dispatches/add/', views.DispatchCreateView.as_view(), name='dispatch_create'),
     path('dispatches/<int:dispatch_id>/items/add/', views.DispatchItemCreateView.as_view(), name='dispatch_item_create'),

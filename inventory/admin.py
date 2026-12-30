@@ -6,6 +6,7 @@ from .models import (
     Category,
     CustomerOrder,
     CustomerOrderItem,
+    OrderCancellation,
     Dispatch,
     DispatchItem,
     Customer,
@@ -17,7 +18,6 @@ from .models import (
     Shipment,
     StockAdjustment,
     StockBatch,
-    OrderBatchAllocation,
     Invoice,
     InvoiceCancellation,
     UserProfile,
@@ -56,14 +56,73 @@ admin.site.register(Location)
 admin.site.register(Shipment)
 admin.site.register(GoodsReceiptNote)
 admin.site.register(StockBatch)
-admin.site.register(StockAdjustment)
-admin.site.register(CustomerOrder)
-admin.site.register(CustomerOrderItem)
-admin.site.register(OrderBatchAllocation)
 admin.site.register(Dispatch)
 admin.site.register(DispatchItem)
 admin.site.register(Invoice)
 admin.site.register(InvoiceCancellation)
+
+
+@admin.register(StockAdjustment)
+class StockAdjustmentAdmin(admin.ModelAdmin):
+    actions = ("reverse_selected_adjustments",)
+
+    @admin.action(description="Create reversing adjustments")
+    def reverse_selected_adjustments(self, request, queryset):
+        from django.contrib import messages
+        from .services import reverse_stock_adjustment
+
+        reversed_count = 0
+        for adjustment in queryset:
+            try:
+                reverse_stock_adjustment(
+                    adjustment.pk,
+                    "Reversal created from Django Admin",
+                    request.user,
+                )
+                reversed_count += 1
+            except Exception as error:
+                self.message_user(
+                    request,
+                    str(error),
+                    level=messages.ERROR,
+                )
+        if reversed_count:
+            self.message_user(
+                request,
+                f"Created {reversed_count} reversal adjustment(s).",
+            )
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(CustomerOrderItem)
+class CustomerOrderItemAdmin(admin.ModelAdmin):
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(CustomerOrder)
+class CustomerOrderAdmin(admin.ModelAdmin):
+    readonly_fields = ("status",)
+
+
+@admin.register(OrderCancellation)
+class OrderCancellationAdmin(admin.ModelAdmin):
+    list_display = ("order", "reason", "cancelled_by", "cancelled_at")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
 
 original_admin_permission = admin.site.has_permission
 

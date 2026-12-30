@@ -15,12 +15,23 @@
         {% endfor %}
     </p>
     {% empty %}<p>No items have been added.</p>{% endfor %}
+    {% if order.status == "PENDING" %}
     <p><a href="{% url 'inventory:order_item_create' order.pk %}">Add item</a></p>
-    {% if order.status != "CONFIRMED" %}
     <form method="post" action="{% url 'inventory:order_confirm' order.pk %}">
         {% csrf_token %}
         <button class="logout-button" type="submit">Check stock and confirm (FIFO)</button>
     </form>
+    <form method="post" action="{% url 'inventory:order_cancel' order.pk %}">
+        {% csrf_token %}
+        <label for="cancellation-reason">Cancellation reason</label>
+        <textarea id="cancellation-reason" name="reason" maxlength="255" required></textarea>
+        <button type="submit">Cancel pending order</button>
+    </form>
+    {% endif %}
+    {% if order.status == "CANCELLED" and order.cancellation %}
+    <p><strong>Cancellation reason:</strong> {{ order.cancellation.reason }}</p>
+    <p><strong>Cancelled by:</strong> {{ order.cancellation.cancelled_by.get_username }}</p>
+    <p><strong>Cancelled at:</strong> {{ order.cancellation.cancelled_at }}</p>
     {% endif %}
     {% if order.status == "CONFIRMED" and not order.invoice %}
     <form method="post" action="{% url 'inventory:invoice_generate' order.pk %}">

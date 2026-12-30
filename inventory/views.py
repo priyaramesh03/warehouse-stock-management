@@ -1,5 +1,6 @@
 from django.contrib.auth.decorators import login_required
-from django.db.models import Q, Sum
+from django.db.models import F, Q, Sum
+from django.db.models.functions import Coalesce
 from django.http import HttpResponse
 from django.utils import timezone
 from datetime import timedelta
@@ -24,6 +25,7 @@ from .models import (
     StockAdjustment,
     CustomerOrder,
     CustomerOrderItem,
+    OrderBatchAllocation,
     Dispatch,
     DispatchItem,
     Invoice,
@@ -45,6 +47,25 @@ def home(request):
 	return redirect("inventory:staff_dashboard")
 
 
+def get_low_stock_products(warehouse_id=None):
+    queryset = Product.objects.filter(is_active=True)
+    if warehouse_id:
+        queryset = queryset.annotate(
+            usable=Coalesce(
+                Sum(
+                    "stock_batches__usable_quantity",
+                    filter=Q(stock_batches__warehouse_id=warehouse_id),
+                ),
+                0,
+            )
+        )
+    else:
+        queryset = queryset.annotate(
+            usable=Coalesce(Sum("stock_batches__usable_quantity"), 0)
+        )
+    return queryset.filter(usable__lte=F("reorder_level")).order_by("name")
+
+
 def get_dashboard_context():
     stock_by_warehouse = (
         StockBatch.objects.values("warehouse__id", "warehouse__name")
@@ -52,20 +73,15 @@ def get_dashboard_context():
         .filter(usable__gt=0)
         .order_by("warehouse__name")
     )
-    product_totals = (
-        StockBatch.objects.values(
-            "product__id",
-            "product__name",
-            "product__sku",
-            "product__reorder_level",
-        )
-        .annotate(usable=Sum("usable_quantity"))
-        .order_by("product__name")
-    )
     low_stock = [
-        item for item in product_totals
-        if item["usable"] is not None
-        and item["usable"] <= item["product__reorder_level"]
+        {
+            "product__id": product.pk,
+            "product__name": product.name,
+            "product__sku": product.sku,
+            "product__reorder_level": product.reorder_level,
+            "usable": product.usable,
+        }
+        for product in get_low_stock_products()
     ]
     old_batch_threshold = timezone.now() - timedelta(days=90)
 
@@ -116,12 +132,17 @@ def staff_dashboard(request):
 @login_required
 @role_required(UserRole.ADMIN, UserRole.MANAGER)
 def reports(request):
+    warehouse_id = request.GET.get("warehouse") or None
     stock_by_warehouse = (
         StockBatch.objects.values("warehouse__name")
         .annotate(usable=Sum("usable_quantity"))
         .filter(usable__gt=0)
         .order_by("warehouse__name")
     )
+    if warehouse_id:
+        stock_by_warehouse = stock_by_warehouse.filter(
+            warehouse__id=warehouse_id
+        )
     old_batch_threshold = timezone.now() - timedelta(days=90)
     old_batches = StockBatch.objects.filter(
         usable_quantity__gt=0,
@@ -136,19 +157,14 @@ def reports(request):
     damaged_batches = StockBatch.objects.filter(damaged_quantity__gt=0).select_related(
         "product", "warehouse", "location"
     ).order_by("-damaged_quantity")
-    product_totals = (
-        StockBatch.objects.values(
-            "product__name",
-            "product__sku",
-            "product__reorder_level",
-        )
-        .annotate(usable=Sum("usable_quantity"))
-        .order_by("product__name")
-    )
     low_stock = [
-        item for item in product_totals
-        if item["usable"] is not None
-        and item["usable"] <= item["product__reorder_level"]
+        {
+            "product__name": product.name,
+            "product__sku": product.sku,
+            "usable": product.usable,
+            "product__reorder_level": product.reorder_level,
+        }
+        for product in get_low_stock_products(warehouse_id)
     ]
 
     return render(request, "inventory/reports.html", {
@@ -157,6 +173,8 @@ def reports(request):
         "sales_by_entity": sales_by_entity,
         "damaged_batches": damaged_batches,
         "low_stock": low_stock,
+        "warehouses": Warehouse.objects.filter(is_active=True).order_by("name"),
+        "selected_warehouse": warehouse_id or "",
     })
 
 
@@ -165,12 +183,17 @@ def reports(request):
 def export_reports_excel(request):
     from openpyxl import Workbook
 
+    warehouse_id = request.GET.get("warehouse") or None
     stock_by_warehouse = (
         StockBatch.objects.values("warehouse__name")
         .annotate(usable=Sum("usable_quantity"))
         .filter(usable__gt=0)
         .order_by("warehouse__name")
     )
+    if warehouse_id:
+        stock_by_warehouse = stock_by_warehouse.filter(
+            warehouse__id=warehouse_id
+        )
     old_batch_threshold = timezone.now() - timedelta(days=90)
     old_batches = StockBatch.objects.filter(
         usable_quantity__gt=0,
@@ -185,19 +208,14 @@ def export_reports_excel(request):
     damaged_batches = StockBatch.objects.filter(damaged_quantity__gt=0).select_related(
         "product", "warehouse", "location"
     ).order_by("-damaged_quantity")
-    product_totals = (
-        StockBatch.objects.values(
-            "product__name",
-            "product__sku",
-            "product__reorder_level",
-        )
-        .annotate(usable=Sum("usable_quantity"))
-        .order_by("product__name")
-    )
     low_stock = [
-        item for item in product_totals
-        if item["usable"] is not None
-        and item["usable"] <= item["product__reorder_level"]
+        {
+            "product__name": product.name,
+            "product__sku": product.sku,
+            "usable": product.usable,
+            "product__reorder_level": product.reorder_level,
+        }
+        for product in get_low_stock_products(warehouse_id)
     ]
 
     workbook = Workbook()
@@ -715,6 +733,8 @@ class OrderItemCreateView(OrderManagerMixin, CreateView):
 
     def dispatch(self, request, *args, **kwargs):
         self.order = CustomerOrder.objects.get(pk=kwargs["order_id"])
+        if self.order.status != CustomerOrder.Status.PENDING:
+            raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
 
     def form_valid(self, form):
@@ -728,7 +748,11 @@ class OrderItemCreateView(OrderManagerMixin, CreateView):
 @login_required
 @role_required(UserRole.ADMIN, UserRole.MANAGER)
 def confirm_order(request, pk):
-    from .services import InsufficientStockError, confirm_order_fifo
+    from .services import (
+        InsufficientStockError,
+        OrderConfirmationError,
+        confirm_order_fifo,
+    )
 
     if request.method != "POST":
         raise PermissionDenied
@@ -736,8 +760,33 @@ def confirm_order(request, pk):
     try:
         confirm_order_fifo(pk)
         messages.success(request, "Order confirmed and stock allocated using FIFO.")
-    except InsufficientStockError as error:
+    except (InsufficientStockError, OrderConfirmationError) as error:
         messages.error(request, str(error))
+
+    return redirect("inventory:order_detail", pk=pk)
+
+
+@login_required
+@role_required(UserRole.ADMIN, UserRole.MANAGER)
+def cancel_order(request, pk):
+    if request.method != "POST":
+        raise PermissionDenied
+
+    from .services import OrderCancellationError, cancel_order as cancel_order_service
+
+    try:
+        cancellation = cancel_order_service(
+            pk,
+            request.POST.get("reason", ""),
+            request.user,
+        )
+    except OrderCancellationError as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(
+            request,
+            f"Order {cancellation.order.order_number} cancelled.",
+        )
 
     return redirect("inventory:order_detail", pk=pk)
 
@@ -762,6 +811,13 @@ class DispatchCreateView(DispatchManagerMixin, CreateView):
     template_name = "inventory/dispatch_form.html"
     success_url = reverse_lazy("inventory:dispatch_list")
 
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        form.fields["order"].queryset = CustomerOrder.objects.filter(
+            status=CustomerOrder.Status.CONFIRMED,
+        )
+        return form
+
     def form_valid(self, form):
         form.instance.created_by = self.request.user
         return super().form_valid(form)
@@ -774,7 +830,16 @@ class DispatchItemCreateView(DispatchManagerMixin, CreateView):
 
     def dispatch(self, request, *args, **kwargs):
         self.dispatch_object = Dispatch.objects.get(pk=kwargs["dispatch_id"])
+        if self.dispatch_object.status != Dispatch.Status.PENDING:
+            raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
+
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        form.fields["allocation"].queryset = OrderBatchAllocation.objects.filter(
+            order_item__order_id=self.dispatch_object.order_id,
+        )
+        return form
 
     def form_valid(self, form):
         form.instance.dispatch = self.dispatch_object
@@ -834,9 +899,16 @@ def generate_invoice(request, order_id):
     if request.method != "POST":
         raise PermissionDenied
 
-    from .services import generate_invoice as generate_invoice_service
+    from .services import (
+        InvoiceGenerationError,
+        generate_invoice as generate_invoice_service,
+    )
 
-    invoice = generate_invoice_service(order_id, request.user)
+    try:
+        invoice = generate_invoice_service(order_id, request.user)
+    except InvoiceGenerationError as error:
+        messages.error(request, str(error))
+        return redirect("inventory:order_detail", pk=order_id)
     messages.success(request, f"Invoice {invoice.invoice_number} generated.")
     return redirect("inventory:invoice_list")
 

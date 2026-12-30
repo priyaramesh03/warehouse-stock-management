@@ -13,9 +13,11 @@ from .models import (
     Dispatch,
     Invoice,
     InvoiceCancellation,
+    OrderCancellation,
     OrderBatchAllocation,
     SellingEntity,
     StockBatch,
+    StockAdjustment,
 )
 
 logger = logging.getLogger(__name__)
@@ -32,6 +34,53 @@ class InsufficientStockError(Exception):
         )
 
 
+class OrderConfirmationError(Exception):
+    pass
+
+
+class OrderCancellationError(Exception):
+    pass
+
+
+@transaction.atomic
+def reverse_stock_adjustment(adjustment_id, reason, reversed_by):
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValueError("A reversal reason is required.")
+    adjustment = StockAdjustment.objects.select_for_update().select_related("reversal").get(
+        pk=adjustment_id
+    )
+    if hasattr(adjustment, "reversal"):
+        return adjustment.reversal
+    return StockAdjustment.objects.create(
+        batch=adjustment.batch,
+        quantity_change=-adjustment.quantity_change,
+        reason=reason,
+        adjusted_by=reversed_by,
+        reversal_of=adjustment,
+    )
+
+
+@transaction.atomic
+def cancel_order(order_id, reason, cancelled_by):
+    order = CustomerOrder.objects.select_for_update().get(pk=order_id)
+    reason = (reason or "").strip()
+    if not reason:
+        raise OrderCancellationError("A cancellation reason is required.")
+    if len(reason) > 255:
+        raise OrderCancellationError("The cancellation reason must be 255 characters or fewer.")
+    if order.status != CustomerOrder.Status.PENDING:
+        raise OrderCancellationError("Only pending orders can be cancelled.")
+
+    order.status = CustomerOrder.Status.CANCELLED
+    order.save(update_fields=["status"])
+    return OrderCancellation.objects.create(
+        order=order,
+        reason=reason,
+        cancelled_by=cancelled_by,
+    )
+
+
 @transaction.atomic
 def confirm_order_fifo(order_id):
     order = CustomerOrder.objects.select_for_update().select_related(
@@ -41,8 +90,19 @@ def confirm_order_fifo(order_id):
 
     if order.status == CustomerOrder.Status.CONFIRMED:
         return order
+    if order.status != CustomerOrder.Status.PENDING:
+        raise OrderConfirmationError("Only pending orders can be confirmed.")
 
     items = list(order.items.select_related("product").all())
+    if not items:
+        raise OrderConfirmationError("An order must contain at least one item.")
+    if any(item.quantity <= 0 for item in items):
+        raise OrderConfirmationError("Order item quantities must be greater than zero.")
+    if any(item.allocations.exists() for item in items):
+        raise OrderConfirmationError(
+            "Pending orders must not contain existing FIFO allocations."
+        )
+
     batch_locks = {
         item.pk: list(
             StockBatch.objects.select_for_update()
@@ -88,6 +148,10 @@ class DispatchQuantityError(Exception):
     pass
 
 
+class InvoiceGenerationError(Exception):
+    pass
+
+
 @transaction.atomic
 def confirm_dispatch(dispatch_id):
     dispatch = (
@@ -97,26 +161,54 @@ def confirm_dispatch(dispatch_id):
     )
     if dispatch.status == Dispatch.Status.CONFIRMED:
         return dispatch
+    if dispatch.order.status != CustomerOrder.Status.CONFIRMED:
+        raise DispatchQuantityError("Only confirmed orders can be dispatched.")
     if not dispatch.items.exists():
         raise DispatchQuantityError("A dispatch must contain at least one dispatched quantity.")
 
-    allocation_ids = []
-    for dispatch_item in dispatch.items.select_related(
+    allocations = {}
+    for allocation in OrderBatchAllocation.objects.select_related(
+        "order_item",
+        "batch",
+    ).filter(order_item__order_id=dispatch.order_id):
+        allocations[allocation.pk] = {
+            "allocation": allocation,
+            "delivered": 0,
+        }
+
+    dispatch_items = list(dispatch.items.select_related(
         "allocation",
         "allocation__batch",
         "allocation__order_item",
-    ).all():
+    ).all())
+    if not dispatch_items:
+        raise DispatchQuantityError("A dispatch must contain at least one dispatched quantity.")
+
+    for dispatch_item in dispatch_items:
         allocation = dispatch_item.allocation
         if allocation.order_item.order_id != dispatch.order_id:
             raise DispatchQuantityError(
                 "A dispatch item must use an allocation from the dispatch order."
             )
+        if dispatch_item.delivered_quantity <= 0:
+            raise DispatchQuantityError("Delivered quantity must be greater than zero.")
         if dispatch_item.delivered_quantity > allocation.quantity:
             raise DispatchQuantityError(
                 f"Delivered quantity for {allocation.batch.batch_number} "
                 "exceeds its allocated quantity."
             )
-        allocation_ids.append(allocation.pk)
+        allocations[allocation.pk]["delivered"] += dispatch_item.delivered_quantity
+
+    incomplete = [
+        allocation["allocation"].batch.batch_number
+        for allocation in allocations.values()
+        if allocation["delivered"] != allocation["allocation"].quantity
+    ]
+    if incomplete:
+        raise DispatchQuantityError(
+            "Full dispatch is required. Undelivered allocations: "
+            + ", ".join(incomplete)
+        )
 
     dispatch.status = Dispatch.Status.CONFIRMED
     dispatch.save(update_fields=["status"])
@@ -133,6 +225,8 @@ def generate_invoice(order_id, requested_by):
     existing = getattr(order, "invoice", None)
     if existing:
         return existing
+    if order.status != CustomerOrder.Status.CONFIRMED:
+        raise InvoiceGenerationError("Only confirmed orders can be invoiced.")
 
     entity = (
         SellingEntity.objects.select_for_update()
@@ -140,11 +234,26 @@ def generate_invoice(order_id, requested_by):
     )
     invoice_number = f"{entity.invoice_prefix}-{entity.invoice_sequence}"
 
+    items = list(order.items.select_related("product").all())
+    if not items:
+        raise InvoiceGenerationError("An order must contain at least one item.")
+
+    for item in items:
+        allocations = list(item.allocations.select_related("batch").all())
+        if sum(allocation.quantity for allocation in allocations) != item.quantity:
+            raise InvoiceGenerationError(
+                f"Order item {item.product.sku} does not have a complete stock allocation."
+            )
+        if any(allocation.batch.product_id != item.product_id for allocation in allocations):
+            raise InvoiceGenerationError(
+                f"Order item {item.product.sku} has an allocation for a different product."
+            )
+
     amount = Decimal("0")
     tax_amount = Decimal("0")
-    for item in order.items.select_related("product").all():
-        line_amount = item.product.price * item.quantity
-        line_tax = line_amount * item.product.tax_rate / Decimal("100")
+    for item in items:
+        line_amount = item.unit_price * item.quantity
+        line_tax = line_amount * item.tax_rate / Decimal("100")
         amount += line_amount
         tax_amount += line_tax
 
@@ -163,7 +272,10 @@ def generate_invoice(order_id, requested_by):
         from weasyprint import HTML
 
         if sys.platform == "win32":
-            gtk_bin = r"C:\Program Files\GTK3-Runtime Win64\bin"
+            gtk_bin = os.getenv(
+                "WEASYPRINT_GTK_BIN",
+                r"C:\Program Files\GTK3-Runtime Win64\bin",
+            )
             if os.path.isdir(gtk_bin):
                 os.environ["PATH"] = gtk_bin + os.pathsep + os.environ.get("PATH", "")
                 if hasattr(os, "add_dll_directory"):

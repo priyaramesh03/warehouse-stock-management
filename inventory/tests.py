@@ -20,6 +20,7 @@ from .models import (
     Supplier,
     CustomerOrder,
     CustomerOrderItem,
+    OrderCancellation,
     OrderBatchAllocation,
     Dispatch,
     DispatchItem,
@@ -549,6 +550,22 @@ class ShipmentAndStockTests(TestCase):
         self.assertEqual(batch.usable_quantity, 5)
         self.assertEqual(StockAdjustment.objects.count(), 1)
 
+        adjustment.reason = "Updated cycle count note"
+        with self.assertRaises(ValidationError):
+            adjustment.save()
+
+        from .services import reverse_stock_adjustment
+
+        reversal = reverse_stock_adjustment(
+            adjustment.pk,
+            "Corrected cycle count",
+            self.staff,
+        )
+        batch.refresh_from_db()
+        self.assertEqual(batch.usable_quantity, 8)
+        self.assertEqual(reversal.quantity_change, 3)
+        self.assertEqual(reversal.reversal_of, adjustment)
+
     def test_stock_adjustment_cannot_make_usable_quantity_negative(self):
         shipment = Shipment.objects.create(
             supplier=self.supplier,
@@ -582,6 +599,55 @@ class ShipmentAndStockTests(TestCase):
         batch.refresh_from_db()
         self.assertEqual(batch.usable_quantity, 2)
         self.assertFalse(StockAdjustment.objects.filter(batch=batch).exists())
+
+    def test_unrelated_batch_save_does_not_restore_allocated_quantity(self):
+        shipment = Shipment.objects.create(
+            supplier=self.supplier,
+            reference_number='SHIP-RESET',
+        )
+        grn = GoodsReceiptNote.objects.create(
+            shipment=shipment,
+            grn_number='GRN-RESET',
+            received_by=self.staff,
+        )
+        batch = StockBatch.objects.create(
+            grn=grn,
+            product=self.product,
+            warehouse=self.warehouse,
+            location=self.location,
+            received_quantity=100,
+            damaged_quantity=0,
+            created_by=self.staff,
+        )
+        batch.usable_quantity = 40
+        batch.save(update_fields=["usable_quantity"])
+        batch.location = self.location
+        batch.save()
+        batch.refresh_from_db()
+        self.assertEqual(batch.usable_quantity, 40)
+
+    def test_received_and_damaged_quantities_cannot_be_edited_directly(self):
+        shipment = Shipment.objects.create(
+            supplier=self.supplier,
+            reference_number='SHIP-IMMUTABLE',
+        )
+        grn = GoodsReceiptNote.objects.create(
+            shipment=shipment,
+            grn_number='GRN-IMMUTABLE',
+            received_by=self.staff,
+        )
+        batch = StockBatch.objects.create(
+            grn=grn,
+            product=self.product,
+            warehouse=self.warehouse,
+            location=self.location,
+            received_quantity=20,
+            damaged_quantity=2,
+            created_by=self.staff,
+        )
+        batch.received_quantity = 30
+        with self.assertRaises(ValidationError):
+            batch.save()
 
     def test_stock_view_filters_by_product_warehouse_and_location(self):
         shipment = Shipment.objects.create(
@@ -734,6 +800,109 @@ class OrderFifoTests(TestCase):
         self.assertEqual(order.status, CustomerOrder.Status.PENDING)
         self.assertFalse(OrderBatchAllocation.objects.filter(order_item=item).exists())
 
+    def test_empty_order_cannot_be_confirmed(self):
+        from .services import OrderConfirmationError, confirm_order_fifo
+
+        order, _ = self.create_order(1)
+        order.items.all().delete()
+
+        with self.assertRaises(OrderConfirmationError):
+            confirm_order_fifo(order.pk)
+
+    def test_confirmed_order_cannot_receive_more_items(self):
+        from .services import confirm_order_fifo
+
+        self.create_batch(5, self.location_one)
+        order, _ = self.create_order(5)
+        confirm_order_fifo(order.pk)
+
+        with self.assertRaises(ValidationError):
+            CustomerOrderItem.objects.create(
+                order=order,
+                product=self.product,
+                quantity=1,
+            )
+
+    def test_manager_can_cancel_pending_order_with_audit(self):
+        batch = self.create_batch(5, self.location_one)
+        order, _ = self.create_order(3)
+        self.client.force_login(self.manager)
+
+        response = self.client.post(
+            reverse("inventory:order_cancel", kwargs={"pk": order.pk}),
+            {"reason": "Customer requested cancellation"},
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("inventory:order_detail", kwargs={"pk": order.pk}),
+        )
+        order.refresh_from_db()
+        batch.refresh_from_db()
+        cancellation = OrderCancellation.objects.get(order=order)
+        self.assertEqual(order.status, CustomerOrder.Status.CANCELLED)
+        self.assertEqual(cancellation.reason, "Customer requested cancellation")
+        self.assertEqual(cancellation.cancelled_by, self.manager)
+        self.assertEqual(batch.usable_quantity, 5)
+        self.assertNotContains(
+            self.client.get(reverse("inventory:order_detail", kwargs={"pk": order.pk})),
+            "Cancel pending order",
+        )
+
+        with self.assertRaises(ValidationError):
+            CustomerOrderItem.objects.create(
+                order=order,
+                product=self.product,
+                quantity=1,
+            )
+
+    def test_cancellation_requires_reason_and_manager_role(self):
+        order, _ = self.create_order(1)
+        self.client.force_login(self.manager)
+
+        response = self.client.post(
+            reverse("inventory:order_cancel", kwargs={"pk": order.pk}),
+            {"reason": "   "},
+        )
+        self.assertRedirects(
+            response,
+            reverse("inventory:order_detail", kwargs={"pk": order.pk}),
+        )
+        order.refresh_from_db()
+        self.assertEqual(order.status, CustomerOrder.Status.PENDING)
+        self.assertFalse(OrderCancellation.objects.filter(order=order).exists())
+
+        staff = User.objects.create_user(
+            username="cancellation_staff",
+            password="Secure-test-password-123",
+        )
+        self.client.force_login(staff)
+        denied_response = self.client.post(
+            reverse("inventory:order_cancel", kwargs={"pk": order.pk}),
+            {"reason": "Not authorized"},
+        )
+        self.assertEqual(denied_response.status_code, 403)
+
+    def test_confirmed_order_cannot_be_cancelled(self):
+        from .services import (
+            OrderCancellationError,
+            cancel_order,
+            confirm_order_fifo,
+        )
+
+        batch = self.create_batch(5, self.location_one)
+        order, _ = self.create_order(3)
+        confirm_order_fifo(order.pk)
+
+        with self.assertRaises(OrderCancellationError):
+            cancel_order(order.pk, "Too late", self.manager)
+
+        order.refresh_from_db()
+        batch.refresh_from_db()
+        self.assertEqual(order.status, CustomerOrder.Status.CONFIRMED)
+        self.assertEqual(batch.usable_quantity, 2)
+        self.assertFalse(OrderCancellation.objects.filter(order=order).exists())
+
     def test_manager_can_create_and_confirm_order(self):
         self.create_batch(12, self.location_one)
         self.client.force_login(self.manager)
@@ -763,6 +932,11 @@ class OrderFifoTests(TestCase):
         )
         order.refresh_from_db()
         self.assertEqual(order.status, CustomerOrder.Status.CONFIRMED)
+        late_item_response = self.client.post(
+            reverse('inventory:order_item_create', kwargs={'order_id': order.pk}),
+            {'product': self.product.pk, 'quantity': 1},
+        )
+        self.assertEqual(late_item_response.status_code, 403)
 
 
 class DispatchAndInvoiceTests(TestCase):
@@ -820,7 +994,6 @@ class DispatchAndInvoiceTests(TestCase):
             order_number='DISP-ORDER',
             customer=self.customer,
             selling_entity=self.entity,
-            status=CustomerOrder.Status.CONFIRMED,
             created_by=self.manager,
         )
         self.order_item = CustomerOrderItem.objects.create(
@@ -835,6 +1008,8 @@ class DispatchAndInvoiceTests(TestCase):
         )
         self.batch.usable_quantity = 15
         self.batch.save(update_fields=['usable_quantity'])
+        self.order.status = CustomerOrder.Status.CONFIRMED
+        self.order.save(update_fields=['status'])
 
     def test_dispatch_confirmed_and_delivered_quantity_cannot_exceed_allocation(self):
         dispatch = Dispatch.objects.create(
@@ -842,7 +1017,7 @@ class DispatchAndInvoiceTests(TestCase):
             vehicle_number='TN-01-1234',
             created_by=self.manager,
         )
-        DispatchItem.objects.create(
+        dispatch_item = DispatchItem.objects.create(
             dispatch=dispatch,
             allocation=self.allocation,
             delivered_quantity=5,
@@ -853,6 +1028,11 @@ class DispatchAndInvoiceTests(TestCase):
         confirmed = confirm_dispatch(dispatch.pk)
 
         self.assertEqual(confirmed.status, Dispatch.Status.CONFIRMED)
+        self.batch.refresh_from_db()
+        self.assertEqual(self.batch.usable_quantity, 15)
+        dispatch_item.delivered_quantity = 4
+        with self.assertRaises(ValidationError):
+            dispatch_item.save()
 
         invalid_dispatch = Dispatch.objects.create(
             order=CustomerOrder.objects.create(
@@ -931,6 +1111,69 @@ class DispatchAndInvoiceTests(TestCase):
         self.entity.refresh_from_db()
         self.assertEqual(self.entity.invoice_sequence, 2)
 
+    def test_invoice_uses_confirmed_order_price_snapshot(self):
+        from .services import generate_invoice
+
+        self.product.price = Decimal("999.00")
+        self.product.tax_rate = Decimal("25.00")
+        self.product.save(update_fields=["price", "tax_rate"])
+
+        invoice = generate_invoice(self.order.pk, self.manager)
+
+        self.assertEqual(invoice.amount, Decimal("500.00"))
+        self.assertEqual(invoice.tax_amount, Decimal("90.00"))
+
+    def test_partial_full_dispatch_is_rejected(self):
+        dispatch = Dispatch.objects.create(
+            order=self.order,
+            vehicle_number='TN-PARTIAL-1234',
+            created_by=self.manager,
+        )
+        DispatchItem.objects.create(
+            dispatch=dispatch,
+            allocation=self.allocation,
+            delivered_quantity=3,
+        )
+        from .services import DispatchQuantityError, confirm_dispatch
+
+        with self.assertRaises(DispatchQuantityError):
+            confirm_dispatch(dispatch.pk)
+
+    def test_invoice_rejects_pending_or_unallocated_orders(self):
+        from .services import InvoiceGenerationError, generate_invoice
+
+        pending_order = CustomerOrder.objects.create(
+            order_number='PENDING-INVOICE',
+            customer=self.customer,
+            selling_entity=self.entity,
+            created_by=self.manager,
+        )
+        CustomerOrderItem.objects.create(
+            order=pending_order,
+            product=self.product,
+            quantity=1,
+        )
+        with self.assertRaises(InvoiceGenerationError):
+            generate_invoice(pending_order.pk, self.manager)
+
+        unallocated_order = CustomerOrder.objects.create(
+            order_number='UNALLOCATED-INVOICE',
+            customer=self.customer,
+            selling_entity=self.entity,
+            created_by=self.manager,
+        )
+        unallocated_item = CustomerOrderItem.objects.create(
+            order=unallocated_order,
+            product=self.product,
+            quantity=1,
+        )
+        unallocated_order.status = CustomerOrder.Status.CONFIRMED
+        unallocated_order.save(update_fields=['status'])
+        with self.assertRaises(InvoiceGenerationError):
+            generate_invoice(unallocated_order.pk, self.manager)
+        self.assertFalse(Invoice.objects.filter(order=unallocated_order).exists())
+        self.assertFalse(unallocated_item.allocations.exists())
+
     def test_invoice_sequences_are_independent_for_each_selling_entity(self):
         from .services import generate_invoice
 
@@ -945,14 +1188,20 @@ class DispatchAndInvoiceTests(TestCase):
             order_number='OTHER-DISP-ORDER',
             customer=self.customer,
             selling_entity=other_entity,
-            status=CustomerOrder.Status.CONFIRMED,
             created_by=self.manager,
         )
-        CustomerOrderItem.objects.create(
+        other_item = CustomerOrderItem.objects.create(
             order=other_order,
             product=self.product,
             quantity=2,
         )
+        OrderBatchAllocation.objects.create(
+            order_item=other_item,
+            batch=self.batch,
+            quantity=2,
+        )
+        other_order.status = CustomerOrder.Status.CONFIRMED
+        other_order.save(update_fields=['status'])
 
         invoice = generate_invoice(other_order.pk, self.manager)
 
@@ -1009,6 +1258,16 @@ class OptionalFeatureTests(TestCase):
         self.assertContains(found, 'Scannable Widget')
         self.assertContains(found, '8901234567890')
         self.assertContains(missing, 'No product found')
+
+    def test_zero_stock_product_is_included_in_low_stock_report(self):
+        self.product.reorder_level = 5
+        self.product.save(update_fields=["reorder_level"])
+        self.client.force_login(self.admin)
+
+        response = self.client.get(reverse('inventory:reports'))
+
+        self.assertContains(response, 'Scannable Widget')
+        self.assertContains(response, '0 available')
 
     def test_reports_export_returns_excel_workbook(self):
         from openpyxl import load_workbook
